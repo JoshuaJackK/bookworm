@@ -1,7 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/lib/client/i18n";
-import { Download, Trash2, X } from "lucide-react";
+import { Download, Pin, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
 import { findRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
@@ -104,6 +104,9 @@ export default function SidePanel({
   onDelete,
   onBackup,
   onRestore,
+  held,
+  onPin,
+  visiblePages,
 }: {
   tab: SideTab;
   onTab: (t: SideTab) => void;
@@ -117,6 +120,9 @@ export default function SidePanel({
   onDelete: (id: string) => void;
   onBackup: () => void;
   onRestore: (file: File) => Promise<void>;
+  held: number | null;
+  onPin: (page: number | null) => void;
+  visiblePages: number[];
 }) {
   const { tr } = useLanguage();
   const marks = annotations.filter((a) => a.type === "bookmark").sort((a, b) => a.page - b.page);
@@ -185,6 +191,19 @@ export default function SidePanel({
             </>
           ))}
 
+        {tab === "marks" && (
+          <div className="mb-3 rounded-xl bg-[#d8bc7a]/10 p-3">
+            <p className="mb-2 text-sm text-[#ebd4a1]">{tr("Виртуальный палец")}</p>
+            <p className="mb-3 text-xs text-white/70">{tr("Закрепите страницу. Удерживайте Q или нажмите на булавку вверху, чтобы заглянуть.")}</p>
+            <div className="flex flex-wrap gap-2">
+              {visiblePages.map(n => (
+                <button key={n} className="btn-ghost !px-2 !py-1 text-xs" onClick={() => onPin(held === n ? null : n)}>
+                  {held === n ? tr("Открепить стр. {0}", n) : tr("Закрепить стр. {0}", n)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {tab === "marks" &&
           (marks.length ? (
             marks.map((m) => (
@@ -199,6 +218,11 @@ export default function SidePanel({
                   maxLength={100}
                   onBlur={(e) => e.target.value !== (m.data.label ?? "") && onUpdate({ ...m, data: { ...m.data, label: e.target.value } })}
                 />
+                <button className="icon-btn !h-8 !w-8" data-on={held === m.page}
+                  onClick={() => onPin(held === m.page ? null : m.page)}
+                  aria-label={held === m.page ? tr("Открепить стр. {0}", m.page) : tr("Закрепить стр. {0}", m.page)}>
+                  <Pin size={15} />
+                </button>
                 <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(m.id)} aria-label={tr("Удалить")}>
                   <Trash2 size={15} />
                 </button>

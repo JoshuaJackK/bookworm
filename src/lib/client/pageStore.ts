@@ -206,7 +206,23 @@ export class PageStore {
     });
   }
 
-  private compose(e: Entry) {
+  // Render the held sheet without moving the scene or evicting visible textures.
+  async referencePage(n: number) {
+    const raw = this.entries.get(n)?.raw ?? await this.renderRaw(n, this.W, this.H);
+    const sheet = { n, raw, canvas: makeCanvas(this.W, this.H), dirty: true, inked: null };
+    let lastMarks: Annotation[] | undefined;
+    let lastPaper: Settings["paper"] | undefined;
+    return () => {
+      if (lastMarks !== this.annotations || lastPaper !== this.paper) {
+        this.compose(sheet);
+        lastMarks = this.annotations;
+        lastPaper = this.paper;
+      }
+      return sheet.canvas;
+    };
+  }
+
+  private compose(e: Omit<Entry, "texture" | "used"> & { texture?: THREE.CanvasTexture }) {
     e.dirty = false;
     const { W, H } = this;
     const p = PAPERS[this.paper];
@@ -293,7 +309,7 @@ export class PageStore {
     rim.addColorStop(1, "rgba(103,67,32,0)");
     ctx.fillStyle = rim;
     ctx.fillRect(left ? 0 : W * 0.975, 0, W * 0.025, H);
-    e.texture.needsUpdate = true;
+    if (e.texture) e.texture.needsUpdate = true;
   }
 
   private endpaper(ctx: CanvasRenderingContext2D, first: boolean) {

@@ -144,6 +144,7 @@ function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Ann
 }
 
 export default function ReadingMode({
+  pinButton,
   store,
   start,
   settings,
@@ -155,6 +156,7 @@ export default function ReadingMode({
 }: {
   store: PageStore;
   start: number;
+  pinButton: React.ReactNode;
   settings: Settings;
   update: (p: Partial<Settings>) => void;
   annotations: Annotation[];
@@ -238,9 +240,12 @@ export default function ReadingMode({
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-3">
-        <button className="glass icon-btn pointer-events-auto" onClick={onClose} aria-label={tr("Вернуться к книге")} title={tr("Вернуться к книге (T)")}>
-          <X size={20} />
-        </button>
+        <div className="glass pointer-events-auto flex rounded-full">
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Вернуться к книге")} title={tr("Вернуться к книге (T)")}>
+            <X size={20} />
+          </button>
+          {pinButton}
+        </div>
         <span className="glass rounded-full px-4 py-2 text-sm text-white">
           {page} / {store.count}
         </span>

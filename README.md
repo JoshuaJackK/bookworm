@@ -68,10 +68,22 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Hand, highlighter, underline | V / H / U |
 | Pen, pencil, eraser | P / G / E |
 | Note, bookmark | N / B |
+| Pin the current page, peek at the pinned page | F / hold Q |
+| Return after a jump | R |
 | Zoom in, zoom out, reset | + / − / 0 |
 | Toggle text view | T |
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
+
+## Hold a page with a virtual finger
+
+Keep a map, glossary or figure close while reading another chapter. Press **F** on the reference page, then continue reading. **Hold Q** to see the reference and **release Q** to return. This works in both the 3D book and text view.
+
+- **On a spread**, open **Contents and notes → Bookmarks** (Оглавление и заметки → Закладки) to choose the left or right page. Tap the pin beside any bookmark to hold it without jumping there.
+- **On touchscreens**, tap the pin in the top bar to hold the current page. Tap the numbered pin to open it, then use **×** to close. **Esc** or leaving the window also closes the preview.
+- **Inside the preview**, use **+**, **−** and the percentage button to zoom or reset. Scroll independently to inspect the page and its annotations. The zoom level stays with that pin until you change it or reload.
+- **Go here** (Перейти сюда) moves your reading position. Use **R** to return after jumping to another spread. Simply peeking leaves progress, bookmarks and the return point alone.
+- **F** replaces the pin. **Unpin** (Открепить) clears it. Each book has one temporary pin per browser tab. It survives a reload in that tab and stays out of cloud sync and JSON backups.
 
 ## Smart zoom
 

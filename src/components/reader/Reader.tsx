@@ -10,6 +10,7 @@ import {
   Lightbulb,
   List,
   Maximize,
+  Pin,
   Plus,
   Redo2,
   Search,
@@ -35,6 +36,7 @@ import type { BookScene, Tool } from "@/lib/three/BookScene";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
 import ReadingMode from "./ReadingMode";
+import HeldPage from "./HeldPage";
 import SettingsPanel from "./SettingsPanel";
 import SidePanel, { SideTab } from "./SidePanel";
 import ToolTray from "./ToolTray";
@@ -64,6 +66,18 @@ export default function Reader({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [page, setPage] = useState(1);
+  const [held, setHeld] = useState<number | null>(null);
+  const [peek, setPeek] = useState<"hold" | "click" | null>(null);
+  const pin = useCallback((target: number | null) => {
+    setPeek(null);
+    setHeld(target);
+    const key = "bookworm.pin." + id;
+    try {
+      if (target) sessionStorage.setItem(key, String(target));
+      else sessionStorage.removeItem(key);
+    } catch { /* Keep the in-memory pin if tab storage is unavailable. */ }
+    setToast(target ? tr("Закреплена стр. {0} · Удерживайте Q", target) : tr("Страница откреплена"));
+  }, [id, tr]);
   const [spread, setSpread] = useState(0);
   const [single, setSingle] = useState(false);
   const [ui, setUi] = useState(true);
@@ -121,6 +135,10 @@ export default function Reader({ id }: { id: string }) {
         queue.add(edit);
       }
       position.current = data.book.lastPage;
+      let savedPin = 0;
+      try { savedPin = Number(sessionStorage.getItem("bookworm.pin." + id)); }
+      catch { /* Tab storage is optional. */ }
+      setHeld(Number.isInteger(savedPin) && savedPin > 0 && savedPin <= data.book.pageCount ? savedPin : null);
       setBook(data.book);
       seen.current = `${data.book.lastPage}|${data.book.lastDevice}`;
       const [bytes, { PageStore }, { BookScene }] = await Promise.all([
@@ -272,7 +290,7 @@ export default function Reader({ id }: { id: string }) {
     (target: number, rects?: Rect[]) => {
       const s = scene.current;
       if (!s || !store) return;
-      const from = s.currentPage;
+      const from = reading ? page : s.currentPage;
       if (s.spreadOf(target) !== s.spreadOf(from)) setReturnTo(from);
       s.goTo(target);
       setPage(target);
@@ -283,7 +301,7 @@ export default function Reader({ id }: { id: string }) {
       }
       if (window.innerWidth < 700) setSide(null);
     },
-    [store],
+    [store, reading, page],
   );
 
   const marksHere = notes.list.filter(
@@ -332,10 +350,33 @@ export default function Reader({ id }: { id: string }) {
   }, [page]);
 
   useEffect(() => {
+    const release = (e: KeyboardEvent) => {
+      if (e.code === "KeyQ") setPeek(mode => mode === "hold" ? null : mode);
+    };
+    const dismiss = () => setPeek(null);
+    const hidden = () => { if (document.hidden) dismiss(); };
+    window.addEventListener("keyup", release);
+    window.addEventListener("blur", dismiss);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("blur", dismiss);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }, []);
+
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = scene.current;
-      if (!s || ["INPUT", "TEXTAREA"].includes((e.target as HTMLElement).tagName)) return;
+      if (!s || peek || (e.target as HTMLElement).closest?.("input,textarea,select,[contenteditable],dialog")) return;
       const k = e.code;
+      if (!note && !e.ctrlKey && !e.metaKey && !e.altKey && (k === "KeyF" || k === "KeyQ")) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (k === "KeyF" || !held) pin(page);
+        else setPeek("hold");
+        return;
+      }
       if (e.ctrlKey || e.metaKey) {
         if (k === "KeyZ") step(e.shiftKey);
         else if (k === "KeyF") setSide("search");
@@ -382,7 +423,7 @@ export default function Reader({ id }: { id: string }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr]);
+  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr, peek, held, pin, page]);
 
   const saveNote = (text: string, color: string) => {
     if (!note) return;
@@ -392,6 +433,14 @@ export default function Reader({ id }: { id: string }) {
   };
 
   const left = spread * 2;
+  const pinLabel = held ? tr("Посмотреть стр. {0} (Q)", held) : tr("Закрепить страницу (F)");
+  const pinButton = (
+    <button className="icon-btn relative" data-on={!!held} aria-label={pinLabel} title={pinLabel}
+      onClick={() => held ? setPeek("click") : pin(page)}>
+      <Pin size={17} />
+      {held && <span className="absolute -bottom-1 rounded-full bg-[#e3c789] px-1 text-[10px] leading-3 text-[#302416]">{held}</span>}
+    </button>
+  );
   const counter = single
     ? `${page}`
     : [left, left + 1].filter((n) => n >= 1 && n <= (store?.count ?? 0)).join("–");
@@ -437,6 +486,7 @@ export default function Reader({ id }: { id: string }) {
               <button className="icon-btn" onClick={() => setSide("search")} aria-label={tr("Поиск")} title={tr("Поиск")}>
                 <Search size={19} />
               </button>
+              {!reading && pinButton}
             </div>
           </div>
 
@@ -528,6 +578,7 @@ export default function Reader({ id }: { id: string }) {
 
           {reading && (
             <ReadingMode
+              pinButton={pinButton}
               store={store}
               start={page}
               settings={settings}
@@ -546,6 +597,9 @@ export default function Reader({ id }: { id: string }) {
 
           {side && (
             <SidePanel
+              held={held}
+              onPin={pin}
+              visiblePages={single || reading ? [page] : [left, left + 1].filter(n => n >= 1 && n <= store.count)}
               tab={side}
               onTab={setSide}
               onClose={() => setSide(null)}
@@ -589,6 +643,14 @@ export default function Reader({ id }: { id: string }) {
               onDelete={(aid) => commit(aid, null)}
             />
           )}
+          {held && <HeldPage key={id + ":" + held} store={store} page={held} open={!!peek}
+            onClose={() => setPeek(null)} onClear={() => pin(null)}
+            onJump={() => {
+              setPeek(null);
+              setSide(null);
+              setReading(false);
+              jump(held);
+            }} />}
           {showSettings && <SettingsPanel s={settings} update={update} onClose={() => setShowSettings(false)} />}
         </>
       )}
