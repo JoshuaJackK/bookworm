@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
+import CloudDialog from "./CloudDialog";
+import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import { openPdf } from "@/lib/client/pdf";
 import { COVER_COLORS, hashString } from "@/lib/client/textures";
@@ -43,6 +44,8 @@ export default function Library() {
   const [sort, setSort] = useState<keyof typeof SORTS>("recent");
   const [query, setQuery] = useState<string | null>(null);
   const [panel, setPanel] = useState<null | "info" | "sync" | "edit" | "delete">(null);
+  const [incoming, setIncoming] = useState("");
+  const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [listView, setListView] = useState(false);
   const [lamp, setLamp] = useState(true);
@@ -62,6 +65,14 @@ export default function Library() {
   }, []);
 
   useEffect(() => {
+    const receiveLink = () => {
+      const link = isStatic && location.hash.match(/^#sync=([a-f0-9]{64})$/i);
+      if (link) {
+        history.replaceState(null, "", location.pathname);
+        if (link[1] !== cloudCode()) { setIncoming(link[1]); setPanel("sync"); }
+      }
+    };
+    window.addEventListener("hashchange", receiveLink);
     const m = isStatic ? null : window.location.hash.match(/^#sync=([A-Z0-9]+)$/i);
     const k = m && normalizeKey(m[1]);
     if (k) {
@@ -71,10 +82,21 @@ export default function Library() {
         localStorage.removeItem("folio.settings");
       }
     }
-    void refresh();
-    const timer = setInterval(() => document.visibilityState === "visible" && void refresh(), 6000);
+    const initial = window.setTimeout(() => {
+      receiveLink();
+      setCloud(!!cloudCode());
+      void refresh();
+    }, 0);
+    const stop = watchCloud(null, refresh, () => setError("Облачная библиотека недоступна. Обновите страницу."));
+    const reload = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
+    window.addEventListener("storage", reload);
+    const timer = stop ? undefined : setInterval(() => document.visibilityState === "visible" && void refresh(), 6000);
     window.addEventListener("focus", refresh);
     return () => {
+      window.clearTimeout(initial);
+      window.removeEventListener("hashchange", receiveLink);
+      stop?.();
+      window.removeEventListener("storage", reload);
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
@@ -269,9 +291,9 @@ export default function Library() {
           <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label="Добавить PDF" title="Добавить PDF">
             <Plus size={22} />
           </button>
-          {!isStatic && <button className="icon-btn" onClick={() => setPanel("sync")} aria-label="Синхронизация" title="Синхронизация">
+          <button className="icon-btn" data-on={cloud} onClick={() => setPanel("sync")} aria-label="Синхронизация" title={cloud ? "Облачная библиотека подключена" : "Синхронизация"}>
             <MonitorSmartphone size={20} />
-          </button>}
+          </button>
         </div>
       </header>
 
@@ -352,9 +374,9 @@ export default function Library() {
               Поставить на полку демо-книгу
             </button>
           </div>
-          {isStatic ? <p className="mt-6 text-sm text-white/60">Книги и пометки хранятся в этом браузере.</p> :
+          {cloud ? <p className="mt-6 text-sm text-white/60">Облачная библиотека подключена</p> :
           <button className="mt-6 cursor-pointer text-sm text-white/40 underline underline-offset-4" onClick={() => setPanel("sync")}>
-            У меня уже есть код библиотеки
+            {isStatic ? "Синхронизация между устройствами" : "У меня уже есть код библиотеки"}
           </button>}
         </section>
       )}
@@ -405,14 +427,17 @@ export default function Library() {
         </div>
       )}
 
-      {panel === "sync" && <SyncDialog onClose={() => setPanel(null)} />}
+      {panel === "sync" && (isStatic ? <CloudDialog incoming={incoming} onClose={() => {
+        if (cloud !== !!cloudCode()) location.reload();
+        else { setPanel(null); setIncoming(""); void refresh(); }
+      }} /> : <SyncDialog onClose={() => setPanel(null)} />)}
       {panel === "info" && (
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">
             <li>← → или свайп — выбрать книгу, Enter или клик — открыть.</li>
             <li>Перетащите PDF в окно, чтобы добавить его (до 120 МБ).</li>
             <li>Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.</li>
-            {isStatic ? <li>Очистка данных сайта удалит книги и пометки из браузера.</li> : <li>Значок устройств вверху — синхронизация по коду библиотеки.</li>}
+            <li>Значок устройств вверху — синхронизация по коду библиотеки.</li>
           </ul>
         </Modal>
       )}
@@ -439,7 +464,7 @@ export default function Library() {
       {panel === "delete" && current && (
         <Modal title="Убрать с полки?" onClose={() => setPanel(null)}>
           <p className="mb-5 text-sm text-white/65">
-            «{current.title}» будет удалена вместе с закладками и заметками {isStatic ? "в этом браузере" : "на всех устройствах"}.
+            «{current.title}» будет удалена вместе с закладками и заметками {isStatic && !cloud ? "в этом браузере" : "на всех устройствах"}.
           </p>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setPanel(null)}>

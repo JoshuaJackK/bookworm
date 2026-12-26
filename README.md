@@ -35,15 +35,27 @@ Bookworm turns a PDF into a three-dimensional book you can open, leaf through, a
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
 
+## Sync across devices
+
+On [GitHub Pages](https://resarytrew.github.io/bookworm/), open **Синхронизация** (the devices icon at the top of the shelf).
+
+1. On the first device, check **Скопировать в облако** to include existing local books, progress and annotations. Choose **Создать облачную библиотеку**.
+2. Save your private library code in a password manager. On another device, paste it into **Код с другого устройства** and choose **Подключить библиотеку**. Alternatively, open the personal link and confirm the connection.
+3. Add books, bookmarks, notes and highlights on either device. A reader that is already open offers to jump to a new reading position. New sessions resume at the saved page.
+
+The cloud shelf is separate from the browser shelf. Import copies missing book IDs and retains the originals. Disconnecting returns to the local shelf. Deleting a cloud book removes it for every connected device. Display preferences stay local.
+
+**Keep the code and personal link private.** Both grant full access, including deletion. The browser stores the code on connected devices. There is no account recovery. The browser encrypts files, metadata and annotations with AES-GCM before sending them to Firestore. The database uses an unlisted library address derived from the code. Cloud mode requires internet access and is subject to shared [Firestore quotas](https://firebase.google.com/docs/firestore/quotas). Keep independent backups.
+
 ## Where your books live
 
 | Edition | Storage | Scope |
 | --- | --- | --- |
 | [GitHub Pages](https://resarytrew.github.io/bookworm/) | IndexedDB for PDFs and annotations, local storage for preferences | Current browser profile |
-| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
+| GitHub Pages with sync enabled | Encrypted Firestore documents | Devices connected by private code |\n| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
 | Self-hosted server | PostgreSQL via `DATABASE_URL` | Devices linked with the same library code |
 
-The hosted reader processes your PDF in the browser. Keep the original file. Clearing site data, using a temporary profile, or browser storage eviction can remove the local library. The import limit is **120 MB per PDF**, subject to available browser storage.
+By default the hosted reader keeps PDFs in the browser. Cloud storage is opt-in. Keep the original file. Clearing site data, using a temporary profile, or browser storage eviction can remove the local library. The import limit is **120 MB per PDF**, subject to available browser storage.
 
 ## Development
 
@@ -71,6 +83,10 @@ The [Pages workflow](.github/workflows/pages.yml) runs tests, type checks, and a
 
 For a fork, choose **Settings → Pages → GitHub Actions**. The workflow derives the base path from the repository name. For a domain served at the root, set `BOOKWORM_BASE_PATH` to an empty string during the build.
 
+### Hosting your own sync service
+
+For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
+
 ## Architecture
 
-[Three.js](https://threejs.org/) renders the [book and desk](src/lib/three/). [PDF.js](https://mozilla.github.io/pdf.js/) supplies page images and text coordinates. The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
+[Three.js](https://threejs.org/) renders the [book and desk](src/lib/three/). [PDF.js](https://mozilla.github.io/pdf.js/) supplies page images and text coordinates. The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or the [encrypted cloud library](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.

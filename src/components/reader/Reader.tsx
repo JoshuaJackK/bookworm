@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
+import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import type { PageStore } from "@/lib/client/pageStore";
 import { quoteForRange, openPdf, OutlineItem, readOutline, Rect, rectsForRange } from "@/lib/client/pdf";
@@ -142,11 +142,13 @@ export default function Reader({ id }: { id: string }) {
       );
       scene.current = engine;
       apply(data.annotations);
-      setPage(engine.currentPage);
+      setPage(data.book.lastPage);
       setStore(pages);
       setLoad(1);
       void readOutline(doc).then((o) => !dead && setOutline(o));
-      void patchBook(id, { lastPage: data.book.lastPage, lastDevice: deviceName() })
+      if (cloudCode()) {
+        if (!data.book.lastOpenedAt) void patchBook(id, { lastOpenedAt: new Date().toISOString() }).catch(() => {});
+      } else void patchBook(id, { lastPage: data.book.lastPage, lastDevice: deviceName() })
         .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
         .catch(() => {});
     })().catch((e) => !dead && setError((e as Error).message));
@@ -194,16 +196,23 @@ export default function Reader({ id }: { id: string }) {
         const stamp = `${data.book.lastPage}|${data.book.lastDevice}`;
         if (stamp !== seen.current) {
           seen.current = stamp;
-          if (data.book.lastDevice !== deviceName()) setRemote({ page: data.book.lastPage, device: data.book.lastDevice });
+          if (data.book.lastDevice && data.book.lastDevice !== deviceName()) setRemote({ page: data.book.lastPage, device: data.book.lastDevice });
         }
       } catch {
         /* нет сети — попробуем в следующий раз */
       }
     };
-    const timer = setInterval(poll, 5000);
+    const stop = watchCloud(id, poll, () => setToast("Синхронизация прервана. Проверьте подключение."));
+    const timer = stop ? undefined : setInterval(poll, 5000);
+    const changed = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
+    window.addEventListener("storage", changed);
+    document.addEventListener("visibilitychange", poll);
     window.addEventListener("focus", poll);
     return () => {
+      stop?.();
       clearInterval(timer);
+      window.removeEventListener("storage", changed);
+      document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("focus", poll);
     };
   }, [id, store, snapshot]);
@@ -216,13 +225,20 @@ export default function Reader({ id }: { id: string }) {
       return;
     }
     if (lastSaved.current === page) return;
-    const t = setTimeout(() => {
+    const save = () => {
+      if (lastSaved.current === page) return;
       lastSaved.current = page;
       patchBook(id, { lastPage: page, lastDevice: deviceName() })
         .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
         .catch(() => setToast("Не удалось сохранить место чтения"));
-    }, 900);
-    return () => clearTimeout(t);
+    };
+    const t = setTimeout(save, 400);
+    const hidden = () => { if (document.visibilityState === "hidden") save(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener("visibilitychange", hidden);
+    };
   }, [page, id, store]);
 
   useEffect(() => {
@@ -257,7 +273,7 @@ export default function Reader({ id }: { id: string }) {
   const toggleBookmark = useCallback(() => {
     const s = scene.current;
     if (!s) return;
-    const p = s.currentPage;
+    const p = page;
     const existing = notes.ref.current.find((a) => a.type === "bookmark" && a.page === p);
     if (existing) commit(existing.id, null);
     else {
@@ -265,7 +281,7 @@ export default function Reader({ id }: { id: string }) {
       create({ page: p, type: "bookmark", color: BOOKMARK_COLORS[n % BOOKMARK_COLORS.length], data: {} });
       setToast(`Закладка на стр. ${p}`);
     }
-  }, [commit, create, notes.ref]);
+  }, [commit, create, notes.ref, page]);
 
   const pickTool = useCallback(
     (t: Tool) => {
