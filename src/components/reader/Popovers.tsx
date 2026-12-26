@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import { Trash2, X } from "lucide-react";
 import { useState } from "react";
 
@@ -35,6 +36,7 @@ export function NoteEditor({
   onDelete?: () => void;
   onClose: () => void;
 }) {
+  const { tr } = useLanguage();
   const [value, setValue] = useState(text);
   const [tint, setTint] = useState(color);
   const pos = place(x, y, Math.min(300, window.innerWidth - 16), 250);
@@ -42,8 +44,8 @@ export function NoteEditor({
   return (
     <div className="rise fixed z-40 rounded-sm p-3 text-[#2a2112] shadow-2xl" style={{ ...pos, background: tint }}>
       <div className="flex items-center justify-between text-xs opacity-60">
-        <span>Заметка на стр. {page}</span>
-        <button className="cursor-pointer p-1" onClick={onClose} aria-label="Закрыть">
+        <span>{tr("Заметка на стр.")} {page}</span>
+        <button className="cursor-pointer p-1" onClick={onClose} aria-label={tr("Закрыть")}>
           <X size={16} />
         </button>
       </div>
@@ -58,15 +60,15 @@ export function NoteEditor({
           if (e.key === "Escape") onClose();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && value.trim()) onSave(value.trim(), tint);
         }}
-        placeholder="Пишите на полях…"
+        placeholder={tr("Пишите на полях…")}
         className="w-full resize-none bg-transparent font-['Caveat'] text-2xl leading-7 outline-none placeholder:text-black/35"
       />
       <div className="flex items-center gap-1.5">
         {MARK_COLORS.map((c) => (
-          <button key={c} onClick={() => setTint(c)} className={`h-5 w-5 cursor-pointer rounded-full border ${tint === c ? "border-black" : "border-black/20"}`} style={{ background: c }} aria-label="Цвет листка" />
+          <button key={c} onClick={() => setTint(c)} className={`h-5 w-5 cursor-pointer rounded-full border ${tint === c ? "border-black" : "border-black/20"}`} style={{ background: c }} aria-label={tr("Цвет листка")} />
         ))}
         {onDelete && (
-          <button className="ml-auto cursor-pointer p-1" onClick={onDelete} aria-label="Удалить заметку">
+          <button className="ml-auto cursor-pointer p-1" onClick={onDelete} aria-label={tr("Удалить заметку")}>
             <Trash2 size={17} />
           </button>
         )}
@@ -75,7 +77,7 @@ export function NoteEditor({
           disabled={!value.trim()}
           onClick={() => onSave(value.trim(), tint)}
         >
-          Готово
+          {tr("Готово")}
         </button>
       </div>
     </div>

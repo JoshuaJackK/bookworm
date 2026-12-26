@@ -1,9 +1,11 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import { X } from "lucide-react";
 import { ReactNode, useEffect } from "react";
 
 export default function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const { tr } = useLanguage();
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
@@ -20,7 +22,7 @@ export default function Modal({ title, onClose, children }: { title: string; onC
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="font-['Playfair_Display'] text-2xl">{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Закрыть">
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Закрыть")}>
             <X size={20} />
           </button>
         </div>

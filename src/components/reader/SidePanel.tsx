@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import { Download, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
@@ -26,14 +27,13 @@ const KIND: Record<Annotation["type"], string> = {
 };
 
 function Search({ store, onJump }: { store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
+  const { tr } = useLanguage();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [scanned, setScanned] = useState(0);
 
   useEffect(() => {
     let dead = false;
-    setResults([]);
-    setScanned(0);
     const query = q.trim().toLowerCase();
     if (query.length < 2) return;
     const timer = setTimeout(async () => {
@@ -69,15 +69,19 @@ function Search({ store, onJump }: { store: PageStore; onJump: (page: number, re
 
   return (
     <>
-      <input autoFocus className="field mb-3" placeholder="Искать в книге…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input autoFocus className="field mb-3" placeholder={tr("Искать в книге…")} value={q} onChange={(e) => {
+        setQ(e.target.value);
+        setResults([]);
+        setScanned(0);
+      }} />
       {q.trim().length >= 2 && (
         <p className="mb-2 text-xs text-white/40">
-          {scanned < store.count ? `Просмотрено ${scanned} из ${store.count}…` : results.length ? `Найдено страниц: ${results.length}` : "Ничего не найдено. В сканах без текстового слоя поиск не работает."}
+          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Ничего не найдено. В сканах без текстового слоя поиск не работает.")}
         </p>
       )}
       {results.map((r) => (
         <button key={r.page} className="mb-1 block w-full cursor-pointer rounded-xl p-2 text-left text-sm hover:bg-white/8" onClick={() => onJump(r.page, r.rects)}>
-          <span className="text-xs text-[#c4a362]">стр. {r.page}</span>
+          <span className="text-xs text-[#c4a362]">{tr("стр.")} {r.page}</span>
           <span className="block font-['PT_Serif'] text-white/70">
             …{r.before} <mark className="bg-[#d8bc7a]/40 text-white">{r.match}</mark> {r.after}…
           </span>
@@ -110,6 +114,7 @@ export default function SidePanel({
   onUpdate: (a: Annotation) => void;
   onDelete: (id: string) => void;
 }) {
+  const { tr } = useLanguage();
   const marks = annotations.filter((a) => a.type === "bookmark").sort((a, b) => a.page - b.page);
   const notes = annotations.filter((a) => a.type !== "bookmark").sort((a, b) => a.page - b.page);
 
@@ -117,7 +122,7 @@ export default function SidePanel({
     const lines = [`# ${title}`, ""];
     for (const a of [...annotations].sort((x, y) => x.page - y.page)) {
       if (a.type === "pen" || a.type === "pencil") continue;
-      lines.push(`## Стр. ${a.page} — ${KIND[a.type]}`);
+      lines.push(tr("## Стр. {0} — {1}", a.page, tr(KIND[a.type])));
       if (a.data.quote) lines.push(`> ${a.data.quote}`);
       if (a.data.text || a.data.label) lines.push(a.data.text ?? a.data.label ?? "");
       lines.push("");
@@ -125,7 +130,7 @@ export default function SidePanel({
     const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/markdown" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${title.slice(0, 60)} — заметки.md`;
+    link.download = tr("{0} — заметки.md", title.slice(0, 60));
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -135,17 +140,17 @@ export default function SidePanel({
       <div className="flex items-center gap-1 p-2">
         {(
           [
-            ["toc", "Главы"],
-            ["marks", "Закладки"],
-            ["notes", "Заметки"],
-            ["search", "Поиск"],
+            ["toc", tr("Главы")],
+            ["marks", tr("Закладки")],
+            ["notes", tr("Заметки")],
+            ["search", tr("Поиск")],
           ] as const
         ).map(([k, label]) => (
-          <button key={k} onClick={() => onTab(k)} className={`cursor-pointer rounded-full px-2.5 py-1.5 text-[13px] ${tab === k ? "bg-white/15" : "text-white/55"}`}>
+          <button key={k} onClick={() => onTab(k)} className={`cursor-pointer rounded-full px-1.5 py-1.5 text-[13px] ${tab === k ? "bg-white/15" : "text-white/55"}`}>
             {label}
           </button>
         ))}
-        <button className="icon-btn ml-auto" onClick={onClose} aria-label="Закрыть">
+        <button className="icon-btn ml-auto" onClick={onClose} aria-label={tr("Закрыть")}>
           <X size={20} />
         </button>
       </div>
@@ -165,7 +170,7 @@ export default function SidePanel({
             ))
           ) : (
             <>
-              <p className="mb-3 text-sm text-white/45">В этом PDF нет оглавления. Перейдите по страницам:</p>
+              <p className="mb-3 text-sm text-white/45">{tr("В этом PDF нет оглавления. Перейдите по страницам:")}</p>
               <div className="grid grid-cols-5 gap-1">
                 {Array.from({ length: Math.min(store.count, 500) }, (_, i) => (
                   <button key={i} className="cursor-pointer rounded-md bg-white/5 py-2 text-xs hover:bg-white/15" onClick={() => onJump(i + 1)}>
@@ -185,39 +190,39 @@ export default function SidePanel({
                 </button>
                 <input
                   className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-                  placeholder="Подпишите закладку"
+                  placeholder={tr("Подпишите закладку")}
                   defaultValue={m.data.label ?? ""}
                   maxLength={100}
                   onBlur={(e) => e.target.value !== (m.data.label ?? "") && onUpdate({ ...m, data: { ...m.data, label: e.target.value } })}
                 />
-                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(m.id)} aria-label="Удалить">
+                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(m.id)} aria-label={tr("Удалить")}>
                   <Trash2 size={15} />
                 </button>
               </div>
             ))
           ) : (
-            <p className="text-sm text-white/45">Нажмите на значок закладки или клавишу B — шёлковый флажок появится на обрезе книги.</p>
+            <p className="text-sm text-white/45">{tr("Нажмите на значок закладки или клавишу B — шёлковый флажок появится на обрезе книги.")}</p>
           ))}
 
         {tab === "notes" && (
           <>
             {annotations.length > 0 && (
               <button className="btn-ghost mb-3 flex w-full items-center justify-center gap-2 text-sm" onClick={exportNotes}>
-                <Download size={15} /> Выгрузить конспект
+                <Download size={15} /> {tr("Выгрузить конспект")}
               </button>
             )}
-            {notes.length === 0 && <p className="text-sm text-white/45">Здесь появятся выделения, заметки и рисунки.</p>}
+            {notes.length === 0 && <p className="text-sm text-white/45">{tr("Здесь появятся выделения, заметки и рисунки.")}</p>}
             {notes.map((a) => (
               <div key={a.id} className="mb-2 flex gap-2 rounded-xl bg-white/5 p-2">
                 <span className="w-1 flex-none rounded-full" style={{ background: a.color }} />
                 <button className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => onJump(a.page, a.data.rects)}>
                   <span className="text-xs text-white/40">
-                    стр. {a.page} · {KIND[a.type]}
+                    {tr("стр.")} {a.page} · {tr(KIND[a.type])}
                   </span>
                   {a.data.quote && <span className="line-clamp-3 block font-['PT_Serif'] text-sm italic">«{a.data.quote}»</span>}
                   {a.data.text && <span className="block whitespace-pre-wrap font-['Caveat'] text-xl leading-6">{a.data.text}</span>}
                 </button>
-                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(a.id)} aria-label="Удалить">
+                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(a.id)} aria-label={tr("Удалить")}>
                   <Trash2 size={15} />
                 </button>
               </div>

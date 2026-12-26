@@ -1,5 +1,7 @@
 "use client";
 
+import { LanguageSwitch } from "./Language";
+import { useLanguage } from "@/lib/client/i18n";
 import {
   ArrowUpDown,
   BookOpen,
@@ -35,6 +37,7 @@ const SORTS = {
 const progress = (b: BookMeta) => (b.lastOpenedAt ? Math.round((b.lastPage / b.pageCount) * 100) : 0);
 
 export default function Library() {
+  const { tr, language } = useLanguage();
   const router = useRouter();
   const host = useRef<HTMLDivElement>(null);
   const shelf = useRef<ShelfScene | null>(null);
@@ -77,7 +80,7 @@ export default function Library() {
     const k = m && normalizeKey(m[1]);
     if (k) {
       history.replaceState(null, "", "/");
-      if (k !== libraryKey() && window.confirm("Подключить это устройство к библиотеке из ссылки?")) {
+      if (k !== libraryKey() && window.confirm(tr("Подключить это устройство к библиотеке из ссылки?"))) {
         setLibraryKey(k);
         localStorage.removeItem("folio.settings");
       }
@@ -87,7 +90,7 @@ export default function Library() {
       setCloud(!!cloudCode());
       void refresh();
     }, 0);
-    const stop = watchCloud(null, refresh, () => setError("Облачная библиотека недоступна. Обновите страницу."));
+    const stop = watchCloud(null, refresh, () => setError(tr("Облачная библиотека недоступна. Обновите страницу.")));
     const reload = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
     window.addEventListener("storage", reload);
     const timer = stop ? undefined : setInterval(() => document.visibilityState === "visible" && void refresh(), 6000);
@@ -100,18 +103,18 @@ export default function Library() {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [refresh]);
+  }, [refresh, tr]);
 
   const visible = useMemo(() => {
     const q = (query ?? "").toLowerCase().trim();
     const list = (books ?? []).filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q));
     return [...list].sort((a, b) => {
-      if (sort === "title") return a.title.localeCompare(b.title, "ru");
-      if (sort === "author") return a.author.localeCompare(b.author, "ru");
+      if (sort === "title") return a.title.localeCompare(b.title, language);
+      if (sort === "author") return a.author.localeCompare(b.author, language);
       if (sort === "added") return b.createdAt.localeCompare(a.createdAt);
       return (b.lastOpenedAt ?? b.createdAt).localeCompare(a.lastOpenedAt ?? a.createdAt);
     });
-  }, [books, query, sort]);
+  }, [books, query, sort, language]);
 
   const current = visible.find((b) => b.id === selected) ?? visible[0] ?? null;
   const index = current ? visible.indexOf(current) : -1;
@@ -168,8 +171,8 @@ export default function Library() {
   const addFile = useCallback(
     async (file: File) => {
       setError("");
-      if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return setError("Нужен файл в формате PDF.");
-      if (file.size > MAX_FILE_SIZE) return setError("Файл больше 120 МБ.");
+      if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return setError(tr("Нужен файл в формате PDF."));
+      if (file.size > MAX_FILE_SIZE) return setError(tr("Файл больше 120 МБ."));
       const name = file.name.replace(/\.pdf$/i, "").replace(/_+/g, " ");
       setUpload({ name, p: 0 });
       try {
@@ -189,22 +192,22 @@ export default function Library() {
         setQuery(null);
       } catch (e) {
         const msg = (e as Error).message;
-        setError(/password/i.test(msg) ? "PDF защищён паролем — снимите защиту и попробуйте снова." : `Не удалось добавить книгу: ${msg}`);
+        setError(/password/i.test(msg) ? tr("PDF защищён паролем — снимите защиту и попробуйте снова.") : tr("Не удалось добавить книгу: {0}", tr(msg)));
       } finally {
         setUpload(null);
       }
     },
-    [refresh],
+    [refresh, tr],
   );
 
   const addDemo = async () => {
-    setUpload({ name: "Демо-книга", p: 0 });
+    setUpload({ name: tr("Демо-книга"), p: 0 });
     try {
-      const res = await fetch(basePath + "/demo.pdf");
+      const res = await fetch(basePath + (language === "en" ? "/demo-en.pdf" : "/demo.pdf"));
       if (!res.ok) throw new Error("demo");
-      await addFile(new File([await res.blob()], "Искусство медленного чтения.pdf", { type: "application/pdf" }));
+      await addFile(new File([await res.blob()], tr("Искусство медленного чтения.pdf"), { type: "application/pdf" }));
     } catch {
-      setError("Не удалось загрузить демо-книгу.");
+      setError(tr("Не удалось загрузить демо-книгу."));
       setUpload(null);
     }
   };
@@ -241,16 +244,16 @@ export default function Library() {
         if (f) void addFile(f);
       }}
     >
-      <header className="relative z-20 flex items-center justify-between gap-2 p-3">
+      <header className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
         <div className="flex items-center gap-1">
-          <button className="icon-btn" data-on={listView} onClick={() => setListView((v) => !v)} aria-label="Список" title="Список">
+          <button className="icon-btn" data-on={listView} onClick={() => setListView((v) => !v)} aria-label={tr("Список")} title={tr("Список")}>
             <List size={20} />
           </button>
-          <button className="icon-btn" onClick={() => setQuery((q) => (q === null ? "" : null))} aria-label="Поиск" title="Поиск">
+          <button className="icon-btn" onClick={() => setQuery((q) => (q === null ? "" : null))} aria-label={tr("Поиск")} title={tr("Поиск")}>
             <Search size={20} />
           </button>
           <div className="relative">
-            <button className="icon-btn" onClick={() => setSortOpen((v) => !v)} aria-label="Сортировка" title="Сортировка">
+            <button className="icon-btn" onClick={() => setSortOpen((v) => !v)} aria-label={tr("Сортировка")} title={tr("Сортировка")}>
               <ArrowUpDown size={20} />
             </button>
             {sortOpen && (
@@ -264,7 +267,7 @@ export default function Library() {
                       setSortOpen(false);
                     }}
                   >
-                    {label}
+                    {tr(label)}
                   </button>
                 ))}
               </div>
@@ -273,25 +276,26 @@ export default function Library() {
           {query !== null && (
             <input
               autoFocus
-              className="field slidein !w-36 !rounded-full !py-2 text-sm sm:!w-64"
-              placeholder="Название или автор"
+              className="field slidein absolute inset-x-3 top-full !w-[calc(100%-24px)] !rounded-full !py-2 text-sm md:static md:!w-64"
+              placeholder={tr("Название или автор")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
             />
           )}
         </div>
+        <LanguageSwitch compact />
         <div className="flex items-center gap-1">
-          <button className="icon-btn" onClick={() => setPanel("info")} aria-label="О приложении" title="О приложении">
+          <button className="icon-btn" onClick={() => setPanel("info")} aria-label={tr("О приложении")} title={tr("О приложении")}>
             <Info size={20} />
           </button>
-          <button className="icon-btn" data-on={lamp} onClick={() => setLamp((v) => !v)} aria-label="Лампа" title="Лампа">
+          <button className="icon-btn" data-on={lamp} onClick={() => setLamp((v) => !v)} aria-label={tr("Лампа")} title={tr("Лампа")}>
             <Lamp size={20} />
           </button>
-          <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label="Добавить PDF" title="Добавить PDF">
+          <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={tr("Добавить PDF")} title={tr("Добавить PDF")}>
             <Plus size={22} />
           </button>
-          <button className="icon-btn" data-on={cloud} onClick={() => setPanel("sync")} aria-label="Синхронизация" title={cloud ? "Облачная библиотека подключена" : "Синхронизация"}>
+          <button className="icon-btn" data-on={cloud} onClick={() => setPanel("sync")} aria-label={tr("Синхронизация")} title={cloud ? tr("Облачная библиотека подключена") : tr("Синхронизация")}>
             <MonitorSmartphone size={20} />
           </button>
         </div>
@@ -318,7 +322,7 @@ export default function Library() {
             {current.title}
           </h1>
           <p className="mt-2 text-sm text-white/45">
-            {[current.author, `${current.pageCount} стр.`, progress(current) ? `прочитано ${progress(current)}%` : "новая"]
+            {[current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")]
               .filter(Boolean)
               .join("  ·  ")}
           </p>
@@ -344,7 +348,7 @@ export default function Library() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-['Playfair_Display'] text-lg">{b.title}</span>
                   <span className="block truncate text-sm text-white/45">
-                    {[b.author, `${b.pageCount} стр.`].filter(Boolean).join(" · ")}
+                    {[b.author, tr("{0} стр.", b.pageCount)].filter(Boolean).join(" · ")}
                   </span>
                   <span className="mt-2 block h-1 rounded-full bg-white/10">
                     <span className="block h-full rounded-full bg-[#c4a362]" style={{ width: `${progress(b)}%` }} />
@@ -360,41 +364,40 @@ export default function Library() {
         <section className="rise flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
           <p className="mb-5 text-sm font-medium uppercase tracking-[0.32em] text-[#e3c990]">Bookworm</p>
           <h1 className="max-w-3xl font-['Playfair_Display'] text-4xl leading-tight sm:text-6xl">
-            Ваш PDF, переплетённый в настоящую книгу
+            {tr("Ваш PDF, переплетённый в настоящую книгу")}
           </h1>
           <p className="mt-5 max-w-xl text-white/55">
-            Свет настольной лампы, шелест страниц, шёлковая закладка и пометки на полях. Перетащите файл сюда или выберите
-            его на устройстве.
+            {tr("Свет настольной лампы, шелест страниц, шёлковая закладка и пометки на полях. Перетащите файл сюда или выберите его на устройстве.")}
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button className="btn-gold" onClick={() => fileInput.current?.click()}>
-              Выбрать PDF
+              {tr("Выбрать PDF")}
             </button>
             <button className="btn-ghost" onClick={addDemo}>
-              Поставить на полку демо-книгу
+              {tr("Поставить на полку демо-книгу")}
             </button>
           </div>
-          {cloud ? <p className="mt-6 text-sm text-white/60">Облачная библиотека подключена</p> :
+          {cloud ? <p className="mt-6 text-sm text-white/60">{tr("Облачная библиотека подключена")}</p> :
           <button className="mt-6 cursor-pointer text-sm text-white/40 underline underline-offset-4" onClick={() => setPanel("sync")}>
-            {isStatic ? "Синхронизация между устройствами" : "У меня уже есть код библиотеки"}
+            {isStatic ? tr("Синхронизация между устройствами") : tr("У меня уже есть код библиотеки")}
           </button>}
         </section>
       )}
 
-      {!listView && !empty && books !== null && !current && <p className="pb-10 text-center text-white/45">Ничего не найдено</p>}
-      {books === null && <p className="absolute inset-x-0 top-1/2 animate-pulse text-center text-white/40">Зажигаем лампу…</p>}
+      {!listView && !empty && books !== null && !current && <p className="pb-10 text-center text-white/45">{tr("Ничего не найдено")}</p>}
+      {books === null && <p className="absolute inset-x-0 top-1/2 animate-pulse text-center text-white/40">{tr("Зажигаем лампу…")}</p>}
 
       {!listView && current && (
         <footer
           className={`relative z-10 flex items-center justify-center gap-2 p-4 transition-opacity ${opening ? "opacity-0" : ""}`}
         >
-          <button className="icon-btn" onClick={() => setPanel("edit")} aria-label="Изменить обложку и название" title="Изменить">
+          <button className="icon-btn" onClick={() => setPanel("edit")} aria-label={tr("Изменить обложку и название")} title={tr("Изменить")}>
             <Pencil size={18} />
           </button>
           <button className="btn-gold flex items-center gap-2" onClick={() => open(current.id)}>
-            <BookOpen size={18} /> {current.lastOpenedAt ? "Продолжить чтение" : "Открыть книгу"}
+            <BookOpen size={18} /> {current.lastOpenedAt ? tr("Продолжить чтение") : tr("Открыть книгу")}
           </button>
-          <button className="icon-btn" onClick={() => setPanel("delete")} aria-label="Удалить" title="Удалить">
+          <button className="icon-btn" onClick={() => setPanel("delete")} aria-label={tr("Удалить")} title={tr("Удалить")}>
             <Trash2 size={18} />
           </button>
         </footer>
@@ -402,13 +405,13 @@ export default function Library() {
 
       {dragging && (
         <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-[#c4a362] bg-black/70 font-['Playfair_Display'] text-3xl">
-          Отпустите — переплетём
+          {tr("Отпустите — переплетём")}
         </div>
       )}
 
       {upload && (
         <div className="glass rise fixed bottom-6 left-1/2 z-40 w-[min(360px,90vw)] -translate-x-1/2 rounded-2xl p-4">
-          <p className="truncate text-sm">Переплетаем «{upload.name}»…</p>
+          <p className="truncate text-sm">{tr("Переплетаем «{0}»…", upload.name)}</p>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
             <div
               className="h-full rounded-full bg-[#d8bc7a] transition-all duration-500"
@@ -420,8 +423,8 @@ export default function Library() {
 
       {error && (
         <div className="glass rise fixed left-1/2 top-16 z-40 flex w-[min(440px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl py-2 pl-4 pr-2 text-sm text-red-200">
-          <span className="flex-1">{error}</span>
-          <button className="icon-btn" onClick={() => setError("")} aria-label="Закрыть">
+          <span className="flex-1">{tr(error)}</span>
+          <button className="icon-btn" onClick={() => setError("")} aria-label={tr("Закрыть")}>
             <X size={16} />
           </button>
         </div>
@@ -434,22 +437,22 @@ export default function Library() {
       {panel === "info" && (
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">
-            <li>← → или свайп — выбрать книгу, Enter или клик — открыть.</li>
-            <li>Перетащите PDF в окно, чтобы добавить его (до 120 МБ).</li>
-            <li>Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.</li>
-            <li>Значок устройств вверху — синхронизация по коду библиотеки.</li>
+            <li>{tr("← → или свайп — выбрать книгу, Enter или клик — открыть.")}</li>
+            <li>{tr("Перетащите PDF в окно, чтобы добавить его (до 120 МБ).")}</li>
+            <li>{tr("Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.")}</li>
+            <li>{tr("Значок устройств вверху — синхронизация по коду библиотеки.")}</li>
           </ul>
         </Modal>
       )}
       {panel === "edit" && current && (
-        <Modal title="Переплёт" onClose={() => setPanel(null)}>
+        <Modal title={tr("Переплёт")} onClose={() => setPanel(null)}>
           <form action={saveEdit} className="space-y-3">
-            <input name="title" className="field" defaultValue={current.title} placeholder="Название" required maxLength={240} />
-            <input name="author" className="field" defaultValue={current.author} placeholder="Автор" maxLength={120} />
+            <input name="title" className="field" defaultValue={current.title} placeholder={tr("Название")} required maxLength={240} />
+            <input name="author" className="field" defaultValue={current.author} placeholder={tr("Автор")} maxLength={120} />
             <fieldset className="flex flex-wrap gap-2 py-2">
               {COVER_COLORS.map((c) => (
                 <label key={c} className="cursor-pointer">
-                  <input type="radio" name="color" value={c} defaultChecked={c === current.color} className="peer sr-only" />
+                  <input type="radio" aria-label={tr("Цвет") + " " + c} name="color" value={c} defaultChecked={c === current.color} className="peer sr-only" />
                   <span
                     className="block h-9 w-9 rounded-full border-2 border-transparent peer-checked:border-[#f3d99a] peer-focus-visible:border-white"
                     style={{ background: c }}
@@ -457,18 +460,18 @@ export default function Library() {
                 </label>
               ))}
             </fieldset>
-            <button className="btn-gold w-full">Сохранить</button>
+            <button className="btn-gold w-full">{tr("Сохранить")}</button>
           </form>
         </Modal>
       )}
       {panel === "delete" && current && (
-        <Modal title="Убрать с полки?" onClose={() => setPanel(null)}>
+        <Modal title={tr("Убрать с полки?")} onClose={() => setPanel(null)}>
           <p className="mb-5 text-sm text-white/65">
-            «{current.title}» будет удалена вместе с закладками и заметками {isStatic && !cloud ? "в этом браузере" : "на всех устройствах"}.
+            {tr("«{0}» будет удалена вместе с закладками и заметками {1}.", current.title, isStatic && !cloud ? tr("в этом браузере") : tr("на всех устройствах"))}
           </p>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setPanel(null)}>
-              Оставить
+              {tr("Оставить")}
             </button>
             <button
               className="cursor-pointer rounded-full bg-red-800 px-5 py-2 font-bold"
@@ -478,7 +481,7 @@ export default function Library() {
                 await refresh();
               }}
             >
-              Удалить
+              {tr("Удалить")}
             </button>
           </div>
         </Modal>

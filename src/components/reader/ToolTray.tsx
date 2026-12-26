@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import type { Tool } from "@/lib/three/BookScene";
 
 export type InkTool = Exclude<Tool, "hand">;
@@ -86,14 +87,15 @@ export default function ToolTray({
   colors: Record<Tool, string>;
   onPick: (t: Tool) => void;
 }) {
+  const { tr } = useLanguage();
   return (
     <div className="flex h-14 items-end overflow-hidden">
       {(Object.keys(TOOL_LABELS) as Tool[]).map((t) => (
         <button
           key={t}
           onClick={() => onPick(t)}
-          title={TOOL_LABELS[t]}
-          aria-label={TOOL_LABELS[t]}
+          title={tr(TOOL_LABELS[t])}
+          aria-label={tr(TOOL_LABELS[t])}
           aria-pressed={tool === t}
           className={`h-14 w-8 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.3,1.6,0.5,1)] sm:w-10 ${
             tool === t ? "translate-y-0 drop-shadow-[0_0_8px_rgba(243,217,154,0.45)]" : "translate-y-4 opacity-80 hover:translate-y-2"

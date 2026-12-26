@@ -4,7 +4,7 @@
   "scripts": {
     "postinstall": "node pdf-assets.mjs",
     "build:pages": "node site/assets.mjs && next build site",
-    "test": "node --test tests/annotation.test.mjs",
+    "test": "node --test tests/annotation.test.mjs tests/language.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

@@ -1,11 +1,13 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import { Check, Copy, Link2 } from "lucide-react";
 import { useState } from "react";
 import { formatKey, libraryKey, normalizeKey, setLibraryKey } from "@/lib/client/api";
 import Modal from "./Modal";
 
 export default function SyncDialog({ onClose }: { onClose: () => void }) {
+  const { tr } = useLanguage();
   const [key] = useState(libraryKey);
   const [input, setInput] = useState("");
   const [copied, setCopied] = useState("");
@@ -17,40 +19,39 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
       setCopied(what);
       setTimeout(() => setCopied(""), 1500);
     } catch {
-      setError("Не удалось скопировать — выделите код вручную.");
+      setError(tr("Не удалось скопировать — выделите код вручную."));
     }
   };
 
   const connect = () => {
     const k = normalizeKey(input);
-    if (!k) return setError("Код состоит из 16 букв и цифр.");
+    if (!k) return setError(tr("Код состоит из 16 букв и цифр."));
     setLibraryKey(k);
     localStorage.removeItem("folio.settings");
-    window.location.assign("/");
+    window.location.reload();
   };
 
   return (
-    <Modal title="Синхронизация" onClose={onClose}>
+    <Modal title={tr("Синхронизация")} onClose={onClose}>
       <p className="text-sm leading-relaxed text-white/65">
-        Без регистрации: книги, закладки, заметки, настройки и место чтения привязаны к коду вашей библиотеки. Введите его
-        на другом устройстве. Храните код как пароль — любой, у кого он есть, увидит ваши книги.
+        {tr("Без регистрации: книги, закладки, заметки, настройки и место чтения привязаны к коду вашей библиотеки. Введите его на другом устройстве. Храните код как пароль — любой, у кого он есть, увидит ваши книги.")}
       </p>
       <div className="my-4 select-all rounded-2xl border border-[#c4a362]/40 bg-black/40 py-4 text-center font-mono text-lg tracking-widest text-[#f3d99a]">
         {formatKey(key)}
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="btn-ghost flex items-center gap-2 text-sm" onClick={() => copy("code", formatKey(key))}>
-          {copied === "code" ? <Check size={16} /> : <Copy size={16} />} Копировать код
+          {copied === "code" ? <Check size={16} /> : <Copy size={16} />} {tr("Копировать код")}
         </button>
         <button
           className="btn-ghost flex items-center gap-2 text-sm"
           onClick={() => copy("link", `${window.location.origin}/#sync=${key}`)}
         >
-          {copied === "link" ? <Check size={16} /> : <Link2 size={16} />} Ссылка для устройства
+          {copied === "link" ? <Check size={16} /> : <Link2 size={16} />} {tr("Ссылка для устройства")}
         </button>
       </div>
       <div className="mt-6 border-t border-white/10 pt-5">
-        <label className="mb-2 block text-sm text-white/65">Подключить другую библиотеку</label>
+        <label className="mb-2 block text-sm text-white/65">{tr("Подключить другую библиотеку")}</label>
         <div className="flex gap-2">
           <input
             className="field font-mono"
@@ -60,10 +61,10 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
             onKeyDown={(e) => e.key === "Enter" && connect()}
           />
           <button className="btn-gold" onClick={connect}>
-            Войти
+            {tr("Войти")}
           </button>
         </div>
-        <p className="mt-2 text-xs text-white/40">Перед переключением сохраните текущий код, чтобы не потерять свои книги.</p>
+        <p className="mt-2 text-xs text-white/40">{tr("Перед переключением сохраните текущий код, чтобы не потерять свои книги.")}</p>
         {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       </div>
     </Modal>

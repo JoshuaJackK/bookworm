@@ -1,12 +1,8 @@
-import type { Metadata, Viewport } from "next";
+import type { Viewport } from "next";
 import type { ReactNode } from "react";
+import { LanguageMetadata } from "@/components/Language";
 import "./globals.css";
 import "./library.css";
-
-export const metadata: Metadata = {
-  title: "Bookworm — PDF как настоящая книга",
-  description: "Превратите любой PDF в живую 3D-книгу: свет лампы, шелест страниц, закладки и заметки.",
-};
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -18,7 +14,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ru">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased"><LanguageMetadata />{children}</body>
     </html>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import {
   Bookmark,
   BookOpenText,
@@ -45,6 +46,7 @@ interface NoteDraft {
 }
 
 export default function Reader({ id }: { id: string }) {
+  const { tr } = useLanguage();
   const router = useRouter();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BookScene | null>(null);
@@ -161,6 +163,7 @@ export default function Reader({ id }: { id: string }) {
     };
   }, [id, snapshot]);
 
+  useEffect(() => { store?.refreshEndpaper(); }, [store, tr]);
   useEffect(() => scene.current?.setReading(reading), [reading, store]);
   useEffect(() => scene.current?.applySettings(settings), [settings, store]);
   useEffect(() => scene.current?.setAnnotations(notes.list), [notes.list, store]);
@@ -202,7 +205,7 @@ export default function Reader({ id }: { id: string }) {
         /* нет сети — попробуем в следующий раз */
       }
     };
-    const stop = watchCloud(id, poll, () => setToast("Синхронизация прервана. Проверьте подключение."));
+    const stop = watchCloud(id, poll, () => setToast(tr("Синхронизация прервана. Проверьте подключение.")));
     const timer = stop ? undefined : setInterval(poll, 5000);
     const changed = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
     window.addEventListener("storage", changed);
@@ -215,7 +218,7 @@ export default function Reader({ id }: { id: string }) {
       document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("focus", poll);
     };
-  }, [id, store, snapshot]);
+  }, [id, store, snapshot, tr]);
 
   const lastSaved = useRef<number | null>(null);
   useEffect(() => {
@@ -230,7 +233,7 @@ export default function Reader({ id }: { id: string }) {
       lastSaved.current = page;
       patchBook(id, { lastPage: page, lastDevice: deviceName() })
         .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
-        .catch(() => setToast("Не удалось сохранить место чтения"));
+        .catch(() => setToast(tr("Не удалось сохранить место чтения")));
     };
     const t = setTimeout(save, 400);
     const hidden = () => { if (document.visibilityState === "hidden") save(); };
@@ -239,7 +242,7 @@ export default function Reader({ id }: { id: string }) {
       clearTimeout(t);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [page, id, store]);
+  }, [page, id, store, tr]);
 
   useEffect(() => {
     if (!toast) return;
@@ -279,9 +282,9 @@ export default function Reader({ id }: { id: string }) {
     else {
       const n = notes.ref.current.filter((a) => a.type === "bookmark").length;
       create({ page: p, type: "bookmark", color: BOOKMARK_COLORS[n % BOOKMARK_COLORS.length], data: {} });
-      setToast(`Закладка на стр. ${p}`);
+      setToast(tr("Закладка на стр. {0}", p));
     }
-  }, [commit, create, notes.ref, page]);
+  }, [commit, create, notes.ref, page, tr]);
 
   const pickTool = useCallback(
     (t: Tool) => {
@@ -356,13 +359,13 @@ export default function Reader({ id }: { id: string }) {
         const all = Object.keys(LIGHTS) as Prefs["light"][];
         const next = all[(all.indexOf(settingsRef.current.light) + 1) % all.length];
         update({ light: next });
-        setToast(LIGHTS[next].name);
+        setToast(tr(LIGHTS[next].name));
       } else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update]);
+  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr]);
 
   const saveNote = (text: string, color: string) => {
     if (!note) return;
@@ -385,19 +388,19 @@ export default function Reader({ id }: { id: string }) {
         <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
           {error ? (
             <>
-              <p className="max-w-md text-red-200">{error}</p>
+              <p className="max-w-md text-red-200">{tr(error)}</p>
               <button className="btn-gold mt-5" onClick={() => router.push("/")}>
-                В библиотеку
+                {tr("В библиотеку")}
               </button>
             </>
           ) : (
             <>
-              <h1 className="rise font-['Playfair_Display'] text-3xl sm:text-4xl">{book?.title ?? "Достаём книгу с полки…"}</h1>
+              <h1 className="rise font-['Playfair_Display'] text-3xl sm:text-4xl">{book?.title ?? tr("Достаём книгу с полки…")}</h1>
               <div className="mt-6 h-px w-56 bg-white/15">
                 <div className="h-full bg-[#d8bc7a] transition-all duration-500" style={{ width: `${Math.max(5, load * 100)}%` }} />
               </div>
               <button className="mt-8 cursor-pointer text-sm text-white/40 underline" onClick={() => router.push("/")}>
-                Отмена
+                {tr("Отмена")}
               </button>
             </>
           )}
@@ -408,13 +411,13 @@ export default function Reader({ id }: { id: string }) {
         <>
           <div className={`absolute left-3 top-3 z-20 ${chrome}`}>
             <div className="glass flex rounded-full p-0.5">
-              <button className="icon-btn" onClick={leave} aria-label="В библиотеку" title="В библиотеку">
+              <button className="icon-btn" onClick={leave} aria-label={tr("В библиотеку")} title={tr("В библиотеку")}>
                 <ChevronLeft size={22} />
               </button>
-              <button className="icon-btn" onClick={() => setSide((v) => (v ? null : "toc"))} aria-label="Оглавление и заметки" title="Оглавление, закладки, заметки">
+              <button className="icon-btn" onClick={() => setSide((v) => (v ? null : "toc"))} aria-label={tr("Оглавление и заметки")} title={tr("Оглавление, закладки, заметки")}>
                 <List size={20} />
               </button>
-              <button className="icon-btn" onClick={() => setSide("search")} aria-label="Поиск" title="Поиск">
+              <button className="icon-btn" onClick={() => setSide("search")} aria-label={tr("Поиск")} title={tr("Поиск")}>
                 <Search size={19} />
               </button>
             </div>
@@ -426,16 +429,16 @@ export default function Reader({ id }: { id: string }) {
 
           <div className={`absolute right-3 top-3 z-20 ${chrome}`}>
             <div className="glass flex rounded-full p-0.5">
-              <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label="Закладка" title="Закладка (B)">
+              <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label={tr("Закладка")} title={tr("Закладка (B)")}>
                 <Bookmark size={19} fill={marksHere[0]?.color ?? "none"} />
               </button>
-              <button className="icon-btn" onClick={() => setReading(true)} aria-label="Режим чтения" title="Режим чтения (T)">
+              <button className="icon-btn" onClick={() => setReading(true)} aria-label={tr("Режим чтения")} title={tr("Режим чтения (T)")}>
                 <BookOpenText size={19} />
               </button>
-              <button className="icon-btn !hidden sm:!inline-flex" onClick={fullscreen} aria-label="Во весь экран" title="Во весь экран">
+              <button className="icon-btn !hidden sm:!inline-flex" onClick={fullscreen} aria-label={tr("Во весь экран")} title={tr("Во весь экран")}>
                 <Maximize size={18} />
               </button>
-              <button className="icon-btn" data-on={showSettings} onClick={() => setShowSettings((v) => !v)} aria-label="Свет и настройки" title="Свет и настройки">
+              <button className="icon-btn" data-on={showSettings} onClick={() => setShowSettings((v) => !v)} aria-label={tr("Свет и настройки")} title={tr("Свет и настройки")}>
                 {showSettings ? <Lightbulb size={19} /> : <Settings size={19} />}
               </button>
             </div>
@@ -444,7 +447,7 @@ export default function Reader({ id }: { id: string }) {
           <div className={`pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-col items-center gap-1 px-2 [&>*]:pointer-events-auto ${chrome} ${ui ? "" : "translate-y-6"}`}>
             {returnTo !== null && returnTo !== page && (
               <button className="glass rise flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => jump(returnTo)}>
-                <CornerUpLeft size={15} /> Вернуться на стр. {returnTo}
+                <CornerUpLeft size={15} /> {tr("Вернуться на стр.")} {returnTo}
               </button>
             )}
             {toolOptions && (
@@ -455,11 +458,11 @@ export default function Reader({ id }: { id: string }) {
                     className={`h-7 w-7 cursor-pointer rounded-full border-2 ${colors[tool] === c ? "border-white" : "border-white/20"}`}
                     style={{ background: c }}
                     onClick={() => setColors((v) => ({ ...v, [tool]: c }))}
-                    aria-label="Цвет"
+                    aria-label={tr("Цвет")}
                   />
                 ))}
                 {(tool === "pen" || tool === "pencil") && (
-                  <input type="range" className="!w-24" min={0.0015} max={0.012} step={0.0005} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label="Толщина" />
+                  <input type="range" className="!w-24" min={0.0015} max={0.012} step={0.0005} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label={tr("Толщина")} />
                 )}
               </div>
             )}
@@ -479,28 +482,28 @@ export default function Reader({ id }: { id: string }) {
                   if (scrub !== null) jump(scrub);
                   setScrub(null);
                 }}
-                aria-label="Страница"
+                aria-label={tr("Страница")}
               />
               <span className="w-16 flex-none text-right">{scrub ?? Math.round((page / store.count) * 100) + "%"}</span>
             </label>
             <div className="glass flex max-w-full items-center rounded-[28px] px-1">
-              <button className="icon-btn" onClick={() => scene.current?.prev()} aria-label="Назад">
+              <button className="icon-btn" onClick={() => scene.current?.prev()} aria-label={tr("Назад")}>
                 <ChevronLeft size={20} />
               </button>
               <span className="min-w-14 text-center text-sm tabular-nums">{counter}</span>
-              <button className="icon-btn" onClick={() => scene.current?.next()} aria-label="Вперёд">
+              <button className="icon-btn" onClick={() => scene.current?.next()} aria-label={tr("Вперёд")}>
                 <ChevronRight size={20} />
               </button>
               <div className="mx-1">
                 <ToolTray tool={tool} colors={colors} onPick={pickTool} />
               </div>
-              <button className="icon-btn !hidden sm:!inline-flex" disabled={!notes.history.undo} onClick={() => step(false)} aria-label="Отменить" title="Отменить (Ctrl+Z)">
+              <button className="icon-btn !hidden sm:!inline-flex" disabled={!notes.history.undo} onClick={() => step(false)} aria-label={tr("Отменить")} title={tr("Отменить (Ctrl+Z)")}>
                 <Undo2 size={18} />
               </button>
-              <button className="icon-btn !hidden md:!inline-flex" disabled={!notes.history.redo} onClick={() => step(true)} aria-label="Повторить" title="Повторить">
+              <button className="icon-btn !hidden md:!inline-flex" disabled={!notes.history.redo} onClick={() => step(true)} aria-label={tr("Повторить")} title={tr("Повторить")}>
                 <Redo2 size={18} />
               </button>
-              <button className="icon-btn !hidden sm:!inline-flex" onClick={zoomCycle} aria-label="Приблизить" title="Приблизить (+, 0 — сброс)">
+              <button className="icon-btn !hidden sm:!inline-flex" onClick={zoomCycle} aria-label={tr("Приблизить")} title={tr("Приблизить (+, 0 — сброс)")}>
                 <Plus size={19} />
               </button>
             </div>
@@ -570,7 +573,7 @@ export default function Reader({ id }: { id: string }) {
       {remote && (
         <div className="glass rise absolute left-1/2 top-16 z-40 flex w-[min(440px,94vw)] -translate-x-1/2 items-center gap-3 rounded-2xl p-3 text-sm">
           <span className="flex-1">
-            На устройстве «{remote.device}» вы на стр. {remote.page}
+            {tr("На устройстве «{0}» вы на стр. {1}", remote.device, remote.page)}
           </span>
           <button
             className="btn-gold !px-4 !py-1.5"
@@ -579,10 +582,10 @@ export default function Reader({ id }: { id: string }) {
               setRemote(null);
             }}
           >
-            Перейти
+            {tr("Перейти")}
           </button>
           <button className="cursor-pointer text-white/50" onClick={() => setRemote(null)}>
-            Нет
+            {tr("Нет")}
           </button>
         </div>
       )}

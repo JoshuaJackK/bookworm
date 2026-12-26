@@ -12,9 +12,9 @@ Bookworm turns a PDF into a three-dimensional book you can open, leaf through, a
 
 ## Your first book
 
-1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. The interface is currently in Russian.
-2. Drop a PDF onto the shelf or choose **Выбрать PDF**. To explore without a file, choose **Поставить на полку демо-книгу**.
-3. Select **Открыть книгу** to start reading. Drag an outer corner or use the arrow keys to turn a page.
+1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Russian is the default. Choose **EN** on the shelf or **English** in the reader settings. Bookworm remembers the interface language in this browser. Your PDFs, notes and reading position stay unchanged.
+2. Drop a PDF onto the shelf or choose **Choose PDF** (Выбрать PDF). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
+3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
 ## Reading and annotation
@@ -37,10 +37,10 @@ Bookworm turns a PDF into a three-dimensional book you can open, leaf through, a
 
 ## Sync across devices
 
-On [GitHub Pages](https://resarytrew.github.io/bookworm/), open **Синхронизация** (the devices icon at the top of the shelf).
+On [GitHub Pages](https://resarytrew.github.io/bookworm/), open **Sync devices** (Синхронизация) (the devices icon at the top of the shelf).
 
-1. On the first device, check **Скопировать в облако** to include existing local books, progress and annotations. Choose **Создать облачную библиотеку**.
-2. Save your private library code in a password manager. On another device, paste it into **Код с другого устройства** and choose **Подключить библиотеку**. Alternatively, open the personal link and confirm the connection.
+1. On the first device, check **Copy books and annotations** to include existing local books, progress and annotations. Choose **Create cloud library**.
+2. Save your private library code in a password manager. On another device, paste it into **Code from another device** and choose **Connect library**. Alternatively, open the personal link and confirm the connection.
 3. Add books, bookmarks, notes and highlights on either device. A reader that is already open offers to jump to a new reading position. New sessions resume at the saved page.
 
 The cloud shelf is separate from the browser shelf. Import copies missing book IDs and retains the originals. Disconnecting returns to the local shelf. Deleting a cloud book removes it for every connected device. Display preferences stay local.

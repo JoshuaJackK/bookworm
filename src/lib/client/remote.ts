@@ -1,5 +1,6 @@
 "use client";
 
+import { translate as tr } from "@/lib/client/i18n";
 import { Annotation, BookMeta, CHUNK_SIZE } from "@/lib/types";
 import type { Settings } from "./settings";
 
@@ -57,7 +58,7 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.error ?? `Ошибка сервера (${res.status})`);
+    throw new Error(body?.error ? tr(body.error) : tr("Ошибка сервера ({0})", res.status));
   }
   return res.json() as Promise<T>;
 }
@@ -118,7 +119,7 @@ export async function downloadBook(book: BookMeta, onProgress: (p: number) => vo
     const res = await fetch(`/api/books/${book.id}/chunks/${i}`, {
       headers: { "x-library-key": libraryKey() },
     });
-    if (!res.ok) throw new Error("Не удалось загрузить файл книги");
+    if (!res.ok) throw new Error(tr("Не удалось загрузить файл книги"));
     const part = new Uint8Array(await res.arrayBuffer());
     data.set(part, offset);
     offset += part.length;

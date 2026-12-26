@@ -1,5 +1,6 @@
 "use client";
 
+import { translate as tr } from "@/lib/client/i18n";
 import { useCallback, useRef, useState } from "react";
 import { removeAnnotation, saveAnnotation } from "@/lib/client/api";
 import type { Annotation } from "@/lib/types";
@@ -33,7 +34,7 @@ export function useAnnotations(bookId: string, onError: (m: string) => void) {
           if (value) await saveAnnotation(bookId, value);
           else await removeAnnotation(bookId, id);
         })
-        .catch((e) => onError(`Не сохранено: ${(e as Error).message}`))
+        .catch((e) => onError(tr("Не сохранено: {0}", tr((e as Error).message))))
         .finally(() => {
           pending.current--;
         });

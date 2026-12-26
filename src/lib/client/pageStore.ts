@@ -1,5 +1,6 @@
 "use client";
 
+import { translate as tr } from "@/lib/client/i18n";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import * as THREE from "three";
 import type { Annotation } from "@/lib/types";
@@ -54,6 +55,10 @@ export class PageStore {
     const big = Math.min(window.innerWidth, window.innerHeight) > 700;
     this.H = big ? 1900 : 1400;
     this.W = Math.round(this.H / this.aspect);
+  }
+
+  refreshEndpaper() {
+    this.invalidate(this.count + 1);
   }
 
   setPaper(paper: Settings["paper"]) {
@@ -169,7 +174,7 @@ export class PageStore {
         this.invalidate(n % 2 ? n + 1 : n - 1);
         e.dirty = true;
       } catch (err) {
-        if (!this.disposed) console.warn("Не удалось отрисовать страницу", n, err);
+        if (!this.disposed) console.warn(tr("Не удалось отрисовать страницу"), n, err);
       }
     }
     this.rendering = false;
@@ -329,7 +334,7 @@ export class PageStore {
       ctx.fillText(this.meta.author, 0, 0.17 * h, w * 0.82);
     } else {
       ctx.font = `italic ${unit * 0.064}px 'Old Standard TT', serif`;
-      ctx.fillText("Конец", 0, -h * 0.105);
+      ctx.fillText(tr("Конец"), 0, -h * 0.105);
     }
     ornament(ctx, 0, h * (first ? 0.326 : 0.17), Math.min(h * 0.085, W * 0.068), ink);
     ctx.restore();

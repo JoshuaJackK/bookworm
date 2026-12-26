@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/client/i18n";
 import { Type, X } from "lucide-react";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
@@ -85,6 +86,7 @@ function selectedWords(root: HTMLElement, range: Range, store: PageStore) {
 }
 
 function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Annotation[] }) {
+  const { tr } = useLanguage();
   const [blocks, setBlocks] = useState<Block[] | null>(null);
   const [image, setImage] = useState("");
 
@@ -111,7 +113,7 @@ function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Ann
   });
   return (
     <section data-page={n} className="min-h-40">
-      {blocks === null && <p className="animate-pulse opacity-30">Перепечатываем страницу…</p>}
+      {blocks === null && <p className="animate-pulse opacity-30">{tr("Перепечатываем страницу…")}</p>}
       {blocks?.map((b, i) =>
         b.heading ? (
           <h3 data-block={i} key={i} className="mb-4 mt-8 text-center text-[1.3em] font-semibold leading-snug">
@@ -124,7 +126,7 @@ function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Ann
         ),
       )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {image && <img src={image} alt={`Страница ${n}`} className="w-full rounded mix-blend-multiply" />}
+      {image && <img src={image} alt={tr("Страница {0}", n)} className="w-full rounded mix-blend-multiply" />}
       {notes
         .filter((a) => a.type === "note")
         .map((a) => (
@@ -160,6 +162,7 @@ export default function ReadingMode({
   onPage: (n: number) => void;
   onHighlight: (page: number, from: number, to: number, color: string) => void;
 }) {
+  const { tr } = useLanguage();
   const [from, setFrom] = useState(start);
   const [to, setTo] = useState(Math.min(store.count, start + 3));
   const [page, setPage] = useState(start);
@@ -207,7 +210,6 @@ export default function ReadingMode({
         style={{ filter: `brightness(${Math.min(1.08, 0.55 + settings.brightness * 0.45)})` }}
       >
         <article
-          lang="ru"
           className="mx-auto select-text"
           style={{
             fontFamily: FONTS[settings.font].css,
@@ -219,7 +221,7 @@ export default function ReadingMode({
         >
           {from > 1 && (
             <button className="mx-auto mb-6 block cursor-pointer text-sm underline opacity-60" onClick={earlier}>
-              Показать предыдущие страницы
+              {tr("Показать предыдущие страницы")}
             </button>
           )}
           {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
@@ -227,7 +229,7 @@ export default function ReadingMode({
           ))}
           {to < store.count ? (
             <button className="mx-auto block cursor-pointer text-sm underline opacity-60" onClick={() => setTo((t) => Math.min(store.count, t + 3))}>
-              Читать дальше
+              {tr("Читать дальше")}
             </button>
           ) : (
             <p className="text-center text-2xl opacity-50">❦</p>
@@ -236,13 +238,13 @@ export default function ReadingMode({
       </div>
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-3">
-        <button className="glass icon-btn pointer-events-auto" onClick={onClose} aria-label="Вернуться к книге" title="Вернуться к книге (T)">
+        <button className="glass icon-btn pointer-events-auto" onClick={onClose} aria-label={tr("Вернуться к книге")} title={tr("Вернуться к книге (T)")}>
           <X size={20} />
         </button>
         <span className="glass rounded-full px-4 py-2 text-sm text-white">
           {page} / {store.count}
         </span>
-        <button className="glass icon-btn pointer-events-auto" data-on={panel} onClick={() => setPanel((v) => !v)} aria-label="Шрифт и цвет">
+        <button className="glass icon-btn pointer-events-auto" data-on={panel} onClick={() => setPanel((v) => !v)} aria-label={tr("Шрифт и цвет")}>
           <Type size={19} />
         </button>
       </div>
@@ -258,13 +260,13 @@ export default function ReadingMode({
 
       {sel.length > 0 && (
         <div className="glass absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-sm text-white">
-          Выделить:
+          {tr("Выделить:")}
           {["#f7d648", "#8fd98a", "#ff8fb4", "#8ec5ff"].map((c) => (
             <button
               key={c}
               className="h-7 w-7 cursor-pointer rounded-full"
               style={{ background: c }}
-              aria-label={`Выделить цветом ${c}`}
+              aria-label={tr("Выделить цветом {0}", c)}
               onPointerDown={(e) => {
                 e.preventDefault();
                 if (settings.toolSound) toolTouch("highlight", settings.volume);

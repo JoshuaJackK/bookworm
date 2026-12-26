@@ -1,1 +1,1 @@
-export { default, metadata, viewport } from "../../src/app/layout";
+export { default, viewport } from "../../src/app/layout";
