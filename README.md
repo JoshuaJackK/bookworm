@@ -73,6 +73,25 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
 
+## Smart zoom
+
+Select the hand tool (**V**) and double-click or double-tap inside a page. Bookworm uses nearby text and whitespace to find the column or figure under the pointer. On scans it looks for gaps in the page image. The original layout stays intact. Scroll or drag to follow a column. Double-tap again or press **0** to reset. **Esc** resets zoom before leaving the reader when no panel or tool is active.
+
+Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** or pinch to adjust the view manually. Tap the outer edge of the sheet to turn pages.
+
+## Back up and restore reading progress
+
+Open **Contents and notes → Notes** (Оглавление и заметки → Заметки).
+
+1. Choose **Save JSON** (Сохранить JSON). The versioned backup contains the current page, bookmarks, margin notes, highlights, underlines, pen and pencil strokes. Markdown remains available for a readable outline.
+2. Keep the original book separately. **The JSON file is unencrypted**, even for a cloud library. Store it somewhere private.
+3. Open the same book and choose **Load JSON** (Загрузить JSON). A renamed copy works. Bookworm checks the file's SHA-256 fingerprint and page count before offering to merge annotations and reopen the saved page.
+4. Review the counts and confirm. Existing marks with conflicting IDs are kept. Repeating an import from the same backup skips marks already present. An invalid backup or different edition is rejected before import.
+
+Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. On a plain HTTP server without Web Crypto, retries only work while the reader is open.
+
+Pending changes are recorded in this browser's IndexedDB, separately for each book and library. Cloud and server journals are encrypted. Failed writes retry while the reader is open, when connectivity returns and when you reopen the book. Use **Retry save** for an immediate retry. If the warning persists, export JSON before leaving. Clearing site data also removes pending changes. Cloud books still require a connection to open.
+
 ## Sync across devices
 
 On [GitHub Pages](https://resarytrew.github.io/bookworm/), open **Sync devices** (Синхронизация) (the devices icon at the top of the shelf).

@@ -1,19 +1,15 @@
 "use client";
 
-import { translate as tr } from "@/lib/client/i18n";
-import { useCallback, useRef, useState } from "react";
-import { removeAnnotation, saveAnnotation } from "@/lib/client/api";
+import { useCallback, useRef, useState, type RefObject } from "react";
+import { overlay, type Outbox } from "@/lib/client/outbox";
 import type { Annotation } from "@/lib/types";
 
 type Change = { id: string; before: Annotation | null; after: Annotation | null };
 
 /** Оптимистичные изменения, очередь отправки на сервер и отмена/повтор. */
-export function useAnnotations(bookId: string, onError: (m: string) => void) {
+export function useAnnotations(outbox: RefObject<Outbox | null>) {
   const [list, setList] = useState<Annotation[]>([]);
   const ref = useRef<Annotation[]>([]);
-  const queue = useRef(Promise.resolve());
-  const pending = useRef(0);
-  const version = useRef(0);
   const past = useRef<Change[]>([]);
   const future = useRef<Change[]>([]);
   const [history, setHistory] = useState({ undo: false, redo: false });
@@ -25,21 +21,11 @@ export function useAnnotations(bookId: string, onError: (m: string) => void) {
 
   const apply = useCallback(
     (id: string, value: Annotation | null) => {
-      version.current++;
-      pending.current++;
       const rest = ref.current.filter((a) => a.id !== id);
       put(value ? [...rest, value] : rest);
-      queue.current = queue.current
-        .then(async () => {
-          if (value) await saveAnnotation(bookId, value);
-          else await removeAnnotation(bookId, id);
-        })
-        .catch((e) => onError(tr("Не сохранено: {0}", tr((e as Error).message))))
-        .finally(() => {
-          pending.current--;
-        });
+      outbox.current!.add({ key: id, value });
     },
-    [bookId, onError, put],
+    [outbox, put],
   );
 
   const commit = useCallback(
@@ -91,14 +77,14 @@ export function useAnnotations(bookId: string, onError: (m: string) => void) {
 
   /** Принимает серверное состояние, только если локально ничего не менялось во время запроса. */
   const snapshot = useCallback(() => {
-    const v = version.current;
+    const queue = outbox.current!;
+    const revision = queue.revision;
     return (remote: Annotation[]) => {
-      if (pending.current || version.current !== v) return;
-      const key = (l: Annotation[]) =>
-        JSON.stringify(l.map((a) => [a.id, a.color, a.data.text, a.data.label]).sort((x, y) => String(x[0]).localeCompare(String(y[0]))));
-      if (key(remote) !== key(ref.current)) put(remote);
+      if (queue.revision !== revision) return;
+      const next = overlay(remote, queue.pending.values());
+      if (JSON.stringify(next) !== JSON.stringify(ref.current)) put(next);
     };
-  }, [put]);
+  }, [outbox, put]);
 
   return { list, ref, history, create, update: commit, step, snapshot };
 }

@@ -166,7 +166,25 @@ export class BookScene {
   private feedback?: ReturnType<typeof beginStroke>;
   private targetLine = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   private linePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  private lastTap = 0;
+  private lastTap?: { time: number; page: number; x: number; y: number };
+
+  resetFocus() {
+    if (this.zoomTarget <= 1.01) return false;
+    this.zoomBy(0);
+    return true;
+  }
+
+  private smartZoom(h: Hit) {
+    const region = this.store.zoomRegion(h.page, h.x, h.y);
+    const w = this.host.clientWidth, height = this.host.clientHeight;
+    const available = Math.max(height * .5, height - this.insets.top - this.insets.bottom);
+    const fit = Math.max((this.PH + .17) * height / available, (this.single ? 1.1 : 2.36) * height / w);
+    const byWidth = fit * w / height / (region.width + .07);
+    const byHeight = region.height ? fit * available / height / ((region.height + .06) * this.PH) : 3.5;
+    this.zoomTarget = clamp(Math.min(byWidth, byHeight), 1.2, 4);
+    const center = this.pagePoint(h.page, region.x, region.y);
+    this.panTarget.set(center.x - this.focusX, center.y);
+  }
   private insets = { top: 64, bottom: 150 };
   private insetNow = { top: 64, bottom: 150 };
   private tool: Tool = "hand";
@@ -1052,7 +1070,7 @@ export class BookScene {
 
   // Обратное преобразование: из координат PDF на те же треугольники,
   // по которым raycaster нашёл точку контакта с изогнутой бумагой.
-  private project(page: number, x: number, y: number) {
+  private pagePoint(page: number, x: number, y: number) {
     const surface = page === this.shownLeft ? this.leftPage : this.rightPage;
     const pos = surface.geometry.getAttribute("position");
     const u = clamp(x, 0, 1) * NX, v = (1 - clamp(y, 0, 1)) * NY;
@@ -1060,10 +1078,14 @@ export class BookScene {
     const dx = u - i, dy = v - j;
     const a = j * (NX + 1) + i;
     const at = (k: number) => new THREE.Vector3().fromBufferAttribute(pos, k);
-    const p = at(a).multiplyScalar(1 - Math.max(dx, dy))
+    return at(a).multiplyScalar(1 - Math.max(dx, dy))
       .addScaledVector(at(a + NX + 2), Math.min(dx, dy))
       .addScaledVector(at(a + (dx > dy ? 1 : NX + 1)), Math.abs(dx - dy))
-      .applyMatrix4(surface.matrixWorld).project(this.camera);
+      .applyMatrix4(surface.matrixWorld);
+  }
+
+  private project(page: number, x: number, y: number) {
+    const p = this.pagePoint(page, x, y).project(this.camera);
     return new THREE.Vector2((1 + p.x) * this.host.clientWidth / 2, (1 - p.y) * this.host.clientHeight / 2);
   }
 
@@ -1406,7 +1428,7 @@ export class BookScene {
         this.events.onNotePlace(h.page, h.x, h.y, e.clientX, e.clientY);
         return;
       }
-      if (this.zoomTarget < 1.05 && this.edgeness(h) > 0.68) {
+      if (this.zoomTarget < 1.05 && this.edgeness(h) > 0.94) {
         this.turn(h.page === this.shownLeft ? -1 : 1);
         return;
       }
@@ -1414,14 +1436,12 @@ export class BookScene {
     if (this.tool !== "hand") return;
     const now = performance.now();
     const last = this.lastTap;
-    this.lastTap = now;
-    if (now - last < 320 && h) {
-      if (this.zoomTarget > 1.05) this.zoomBy(0);
-      else {
-        this.zoomTarget = 2.1;
-        const world = this.planeX(e.clientX, e.clientY);
-        this.panTarget.set(world - this.focusX, (0.5 - h.y) * this.PH);
-      }
+    this.lastTap = h ? { time: now, page: h.page, x: e.clientX, y: e.clientY } : undefined;
+    if (last && this.inBook(h) && last.page === h.page && now - last.time < 320 &&
+        Math.hypot(last.x - e.clientX, last.y - e.clientY) < 32) {
+      this.lastTap = undefined;
+      this.events.onTapCenter(); // Undo the first tap’s toolbar toggle.
+      if (!this.resetFocus()) this.smartZoom(h);
       return;
     }
     this.events.onTapCenter();

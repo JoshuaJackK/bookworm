@@ -19,6 +19,9 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
+import { createJournal } from "@/lib/client/journal";
+import { overlay, type Outbox } from "@/lib/client/outbox";
+import { backup, fingerprint, restore } from "@/lib/client/backup";
 import { ensureFonts } from "@/lib/client/fonts";
 import type { PageStore } from "@/lib/client/pageStore";
 import { loadLinen } from "@/lib/client/binding";
@@ -86,7 +89,11 @@ export default function Reader({ id }: { id: string }) {
   const [scrub, setScrub] = useState<number | null>(null);
   const seen = useRef("");
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const notes = useAnnotations(id, setToast);
+  const outbox = useRef<Outbox | null>(null);
+  const [failed, setFailed] = useState(false);
+  const digest = useRef("");
+  const position = useRef(1);
+  const notes = useAnnotations(outbox);
   const { create, update: commit, step, snapshot } = notes;
 
   const settingsRef = useRef<Prefs>(settings);
@@ -104,9 +111,16 @@ export default function Reader({ id }: { id: string }) {
     let pages: PageStore | null = null;
     let engine: BookScene | null = null;
     (async () => {
-      const apply = snapshot();
-      const data = await getBook(id);
+      const [data, { queue, edits }] = await Promise.all([
+        getBook(id), createJournal(id, setFailed, stamp => { seen.current = stamp; }),
+      ]);
       if (dead) return;
+      outbox.current = queue;
+      for (const edit of edits) {
+        if (typeof edit.value === "number") data.book.lastPage = edit.value;
+        queue.add(edit);
+      }
+      position.current = data.book.lastPage;
       setBook(data.book);
       seen.current = `${data.book.lastPage}|${data.book.lastDevice}`;
       const [bytes, { PageStore }, { BookScene }] = await Promise.all([
@@ -116,6 +130,7 @@ export default function Reader({ id }: { id: string }) {
         ensureFonts(),
         loadLinen(),
       ]);
+      digest.current = crypto.subtle ? await fingerprint(bytes) : "";
       const doc = await openBook(bytes);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
@@ -150,16 +165,13 @@ export default function Reader({ id }: { id: string }) {
         cover,
       );
       scene.current = engine;
-      apply(data.annotations);
+      snapshot()(overlay(data.annotations, edits));
       setPage(data.book.lastPage);
       setStore(pages);
       setLoad(1);
       void bookOutline(doc).then((o) => !dead && setOutline(o));
-      if (cloudCode()) {
-        if (!data.book.lastOpenedAt) void patchBook(id, { lastOpenedAt: new Date().toISOString() }).catch(() => {});
-      } else void patchBook(id, { lastPage: data.book.lastPage, lastDevice: deviceName() })
-        .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
-        .catch(() => {});
+      if (!cloudCode() || !data.book.lastOpenedAt)
+        void patchBook(id, { lastOpenedAt: new Date().toISOString() }).catch(() => {});
     })().catch((e) => !dead && setError((e as Error).message));
     return () => {
       dead = true;
@@ -227,29 +239,27 @@ export default function Reader({ id }: { id: string }) {
     };
   }, [id, store, snapshot, tr]);
 
-  const lastSaved = useRef<number | null>(null);
+  useEffect(() => {
+    if (!store || position.current === page) return;
+    position.current = page;
+    outbox.current!.add({ key: "page", value: page });
+  }, [page, store]);
+
   useEffect(() => {
     if (!store) return;
-    if (lastSaved.current === null) {
-      lastSaved.current = page;
-      return;
-    }
-    if (lastSaved.current === page) return;
-    const save = () => {
-      if (lastSaved.current === page) return;
-      lastSaved.current = page;
-      patchBook(id, { lastPage: page, lastDevice: deviceName() })
-        .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
-        .catch(() => setToast(tr("Не удалось сохранить место чтения")));
+    const queue = outbox.current!;
+    const retry = window.setInterval(queue.retry, 10000);
+    const warn = (event: BeforeUnloadEvent) => {
+      if (queue.pending.size) event.preventDefault();
     };
-    const t = setTimeout(save, 400);
-    const hidden = () => { if (document.visibilityState === "hidden") save(); };
-    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("online", queue.retry);
+    window.addEventListener("beforeunload", warn);
     return () => {
-      clearTimeout(t);
-      document.removeEventListener("visibilitychange", hidden);
+      window.clearInterval(retry);
+      window.removeEventListener("online", queue.retry);
+      window.removeEventListener("beforeunload", warn);
     };
-  }, [page, id, store, tr]);
+  }, [store]);
 
   useEffect(() => {
     if (!toast) return;
@@ -341,7 +351,7 @@ export default function Reader({ id }: { id: string }) {
           setShowSettings(false);
         } else if (reading) closeReading();
         else if (tool !== "hand") setTool("hand");
-        else leave();
+        else if (!s.resetFocus()) leave();
         return;
       }
       if (k === "KeyT") return reading ? closeReading() : setReading(true);
@@ -543,6 +553,34 @@ export default function Reader({ id }: { id: string }) {
               outline={outline}
               annotations={notes.list}
               title={book.title}
+              onBackup={() => {
+                if (!digest.current) return setToast(tr("Для резервных копий откройте книгу через HTTPS или localhost."));
+                const data = backup(book, digest.current, page, notes.ref.current);
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+                link.download = book.title.slice(0, 60) + ".bookworm.json";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+              }}
+              onRestore={async file => {
+                if (!digest.current) return setToast(tr("Для резервных копий откройте книгу через HTTPS или localhost."));
+                try {
+                  const current = notes.ref.current;
+                  const plan = await restore(await file.text(), book, digest.current, current);
+                  if (current !== notes.ref.current || !scene.current) {
+                    setToast(tr("Пометки изменились. Повторите импорт."));
+                    return;
+                  }
+                  if (!window.confirm(tr("Добавить пометки ({0}) и открыть стр. {1}? Конфликты ({2}) останутся без изменений.",
+                    plan.additions.length, plan.page, plan.conflicts))) return;
+                  for (const mark of plan.additions) commit(mark.id, mark);
+                  setReading(false);
+                  jump(plan.page);
+                  setToast(tr("Добавлено пометок: {0}", plan.additions.length));
+                } catch {
+                  setToast(tr("Проверьте файл JSON и издание книги."));
+                }
+              }}
               onJump={(p, rects) => {
                 setReading(false);
                 jump(p, rects);
@@ -597,6 +635,10 @@ export default function Reader({ id }: { id: string }) {
         </div>
       )}
 
+      {failed && <div role="alert" className="glass absolute bottom-24 left-1/2 z-50 flex w-max max-w-[95%] -translate-x-1/2 items-center gap-3 rounded-xl p-3 text-sm">
+        {tr("Есть несохранённые изменения. Можно выгрузить JSON в заметках.")}
+        <button className="btn-gold" onClick={() => outbox.current?.retry()}>{tr("Повторить запись")}</button>
+      </div>}
       {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-sm">{toast}</div>}
     </main>
   );

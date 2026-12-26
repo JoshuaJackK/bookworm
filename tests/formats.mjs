@@ -17,6 +17,7 @@ const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", h
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 
 async function check(ext, buffer) {
+  if (process.env.BOOKWORM_TEST_FORMAT && process.env.BOOKWORM_TEST_FORMAT !== ext) return;
   console.log("Checking", ext);
   const page = await browser.newPage({ deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 } });
   const errors = [];
@@ -79,6 +80,59 @@ async function check(ext, buffer) {
   await page.reload();
   await ready();
   assert.equal(await count.innerText(), "2–3");
+  if (ext === "pdf") {
+    await page.keyboard.press("b");
+    await page.getByLabel("Оглавление и заметки", { exact: true }).click();
+    await page.getByRole("button", { name: "Заметки", exact: true }).click();
+    async function save() {
+      const event = page.waitForEvent("download");
+      await page.getByText("Сохранить JSON").click();
+      const path = await (await event).path();
+      return { path, data: JSON.parse(await readFile(path, "utf8")) };
+    }
+    const copy = await save();
+    assert.equal(copy.data.annotations.length, 1);
+    assert.equal(copy.data.annotations[0].type, "bookmark");
+    await page.keyboard.press("b");
+    assert.equal((await save()).data.annotations.length, 0);
+    for (let i = 0; i < 2; i++) {
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByText("Загрузить JSON").click();
+      page.once("dialog", dialog => dialog.accept());
+      await (await chooser).setFiles(copy.path);
+      await page.getByText("Добавлено пометок: " + (1 - i)).waitFor();
+      assert.deepEqual((await save()).data.annotations, copy.data.annotations);
+    }
+    console.log("JSON export, restore and repeat import OK");
+    // Keep the journal available while the main store rejects writes.
+    await page.evaluate(() => {
+      const remove = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (...args) {
+        if (this.name === "marks") throw new Error("Simulated write failure");
+        return remove.apply(this, args);
+      };
+    });
+    await page.keyboard.press("b");
+    await page.getByText("Повторить запись").waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await frames(6);
+    assert.equal((await save()).data.annotations.length, 0);
+    page.once("dialog", dialog => dialog.accept());
+    await page.reload();
+    await ready();
+    await page.getByLabel("Оглавление и заметки", { exact: true }).click();
+    await page.getByRole("button", { name: "Заметки", exact: true }).click();
+    assert.equal((await save()).data.annotations.length, 0);
+    console.log("Failed deletion survives a snapshot and reload");
+    await page.keyboard.press("Escape");
+    await Promise.all([frames(48), page.waitForTimeout(2400)]);
+    await page.mouse.dblclick(490, 270);
+    await frames(10);
+    await page.keyboard.press("Escape");
+    await Promise.all([frames(28), page.waitForTimeout(1800)]);
+    assert.equal(await count.innerText(), "2–3");
+    console.log("Double-click and Escape preserve the spread");
+  }
   assert.deepEqual(errors, []);
   console.log(ext, "import, turn, reload OK");
   await page.close();

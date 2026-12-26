@@ -34,6 +34,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 240);
   if (typeof body.author === "string") patch.author = body.author.trim().slice(0, 120);
   if (/^#[0-9a-f]{6}$/i.test(body.color)) patch.color = body.color;
+  if (body.lastOpenedAt) patch.lastOpenedAt = new Date();
   if (Number.isInteger(body.lastPage)) {
     patch.lastPage = Math.min(Math.max(body.lastPage, 1), book.pageCount);
     patch.lastDevice = String(body.lastDevice ?? "").slice(0, 60);

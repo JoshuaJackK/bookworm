@@ -2,16 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadSettings, storeSettings } from "./api";
-import { DEFAULT_SETTINGS, Settings, localSettings, sanitize, saveLocalSettings } from "./settings";
+import { Settings, localSettings, sanitize, saveLocalSettings } from "./settings";
 
 /** Настройки хранятся локально и синхронизируются с библиотекой на сервере. */
 export function useSettings() {
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>(localSettings);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touched = useRef(false);
 
   useEffect(() => {
-    setSettings(localSettings());
     loadSettings()
       .then((remote) => {
         if (remote && !touched.current) {

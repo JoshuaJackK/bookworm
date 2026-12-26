@@ -102,6 +102,8 @@ export default function SidePanel({
   onJump,
   onUpdate,
   onDelete,
+  onBackup,
+  onRestore,
 }: {
   tab: SideTab;
   onTab: (t: SideTab) => void;
@@ -113,6 +115,8 @@ export default function SidePanel({
   onJump: (page: number, rects?: Rect[]) => void;
   onUpdate: (a: Annotation) => void;
   onDelete: (id: string) => void;
+  onBackup: () => void;
+  onRestore: (file: File) => Promise<void>;
 }) {
   const { tr } = useLanguage();
   const marks = annotations.filter((a) => a.type === "bookmark").sort((a, b) => a.page - b.page);
@@ -206,6 +210,20 @@ export default function SidePanel({
 
         {tab === "notes" && (
           <>
+            <div className="mb-3 grid grid-cols-2 gap-2 text-center text-xs">
+              <button className="btn-ghost" onClick={onBackup}>{tr("Сохранить JSON")}</button>
+              <button className="btn-ghost" onClick={() => {
+                const input = document.createElement("input");
+                input.type = "file";
+                input.accept = ".json,application/json";
+                input.onchange = () => {
+                  const file = input.files?.[0];
+                  if (file) void onRestore(file);
+                };
+                input.click();
+              }}>{tr("Загрузить JSON")}</button>
+            </div>
+            <p className="mb-3 text-xs text-white/60">{tr("JSON содержит позицию и пометки без шифрования. Сохраните книгу отдельно.")}</p>
             {annotations.length > 0 && (
               <button className="btn-ghost mb-3 flex w-full items-center justify-center gap-2 text-sm" onClick={exportNotes}>
                 <Download size={15} /> {tr("Выгрузить конспект")}

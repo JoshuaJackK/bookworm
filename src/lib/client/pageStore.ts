@@ -7,6 +7,7 @@ import type { Annotation } from "@/lib/types";
 import type { Rect, Word } from "./pdf";
 import { alignInk } from "./inkBounds";
 import { PAPERS, Settings } from "./settings";
+import { pageMask, regionAt } from "./smartZoom";
 import { hashString, makeCanvas, marbledPaper, ornament, rng, wrapText } from "./textures";
 
 interface Entry {
@@ -457,6 +458,11 @@ export class PageStore {
       for (const [x, y, w, h] of this.flash.rects) ctx.fillRect(x * W - 3, y * H - 2, w * W + 6, h * H + 4);
       ctx.restore();
     }
+  }
+
+  zoomRegion(n: number, x: number, y: number) {
+    const raw = this.entries.get(n)?.raw;
+    return regionAt(this.cachedWords(n), raw ? pageMask(raw) : undefined, x, y);
   }
 
   cachedWords(n: number) {
