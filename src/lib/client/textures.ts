@@ -150,35 +150,6 @@ export function frontCover(title: string, author: string, color: string, w = 768
   return c;
 }
 
-export function spineCover(title: string, author: string, color: string, w = 160, h = 1088) {
-  const c = makeCanvas(w, h);
-  const ctx = c.getContext("2d")!;
-  cloth(ctx, w, h, color, hashString(title) + 3);
-  const g = ctx.createLinearGradient(0, 0, w, 0);
-  g.addColorStop(0, "rgba(0,0,0,0.5)");
-  g.addColorStop(0.35, "rgba(255,255,255,0.12)");
-  g.addColorStop(1, "rgba(0,0,0,0.45)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = GOLD;
-  for (const y of [0.035, 0.05, 0.945, 0.96]) ctx.fillRect(0, h * y, w, 4);
-  ctx.save();
-  ctx.translate(w / 2, h * 0.08);
-  ctx.rotate(Math.PI / 2);
-  ctx.textBaseline = "middle";
-  const fs = Math.max(14, Math.min(w * 0.4, 56));
-  ctx.font = `${fs}px 'Old Standard TT', serif`;
-  const text = author ? `${author}   ·   ${title}` : title;
-  ctx.fillText(wrapText(ctx, text, h * 0.74, 1)[0] ?? "", 0, 0);
-  ctx.restore();
-  ctx.strokeStyle = GOLD;
-  ctx.lineWidth = Math.max(2, w * 0.03);
-  const s = Math.min(w * 0.45, 56);
-  ctx.strokeRect(w / 2 - s / 2, h * 0.875, s, s);
-  ctx.strokeRect(w / 2 - s / 4, h * 0.875 + s / 4, s / 2, s / 2);
-  return c;
-}
-
 // Периодический шум для волокон, пор и широких полос древесины.
 function noiseField(seed: number) {
   const random = rng(seed);

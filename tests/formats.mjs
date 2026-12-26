@@ -14,7 +14,7 @@ const text = "Литература и физика. Наблюдения за д
 const browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
 const base = "http://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
-  txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png" };
+  txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 
 async function check(ext, buffer) {
   console.log("Checking", ext);
@@ -36,9 +36,33 @@ async function check(ext, buffer) {
     name: "Sample." + ext, mimeType: "application/octet-stream", buffer,
   });
   await page.getByText("Открыть книгу").waitFor();
-  if (ext === "epub") await page.getByText("Этюды", { exact: true }).first().waitFor();
-  await page.getByLabel("Список", { exact: true }).click();
-  await page.locator("ul button").first().click();
+  if (ext === "epub") {
+    await page.getByText("Этюды", { exact: true }).first().waitFor();
+    const lamp = page.getByLabel("Лампа", { exact: true });
+    const chain = await page.locator(".lamp-pull svg").boundingBox();
+    assert.ok(chain);
+    await page.mouse.move(chain.x + chain.width / 2, chain.y + chain.height * .91);
+    await page.mouse.down();
+    await page.mouse.move(chain.x + chain.width / 2, chain.y + chain.height + 28, { steps: 5 });
+    await page.mouse.up();
+    await page.locator(".library-room[data-lit=false]").waitFor();
+    await page.reload();
+    await page.locator(".library-room[data-lit=false]").waitFor();
+    await lamp.press("Enter");
+    await page.locator(".library-room[data-lit=true]").waitFor();
+    assert.equal(await page.locator(".library-room").getAttribute("data-opening"), "false");
+    await page.locator(".shelf-stage canvas").waitFor();
+    await page.getByText("Этюды", { exact: true }).first().waitFor();
+  }
+  if (ext === "epub" || ext === "cbz") {
+    await page.locator(".shelf-stage canvas").click();
+  } else if (ext === "txt") {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByText("Открыть книгу").click();
+  } else {
+    await page.getByLabel("Список", { exact: true }).click();
+    await page.locator("ul button").first().click();
+  }
   const ready = () => page.getByLabel("Вперёд", { exact: true }).waitFor();
   await ready();
   // The book opens over several frames even on software WebGL.

@@ -1,3 +1,4 @@
+.cabinet-light,
 .library-room::before,
 .library-room::after {
   content: "";
@@ -5,54 +6,286 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  transition: filter 900ms, opacity 700ms;
+  transition: filter 750ms, opacity 700ms;
 }
 
+.library-room::before, .cabinet-light {
+  background: #211009 var(--room-image) center / max(100%, 110dvh) 100% no-repeat;
+}
+
+/* The shaded cabinet and the lamplit exposure share exactly the same projection. */
 .library-room::before {
-  background: #110d09 var(--room-image) center 66% / 100% 100% no-repeat;
-  filter: brightness(0.82);
+  z-index: -3;
+  filter: grayscale(.92) sepia(.55) hue-rotate(166deg) saturate(1.85) brightness(.59);
 }
-
-.library-room[data-lit="false"]::before {
-  filter: saturate(0.48) brightness(0.31);
+.cabinet-light {
+  z-index: -2;
+  background-image:
+    radial-gradient(ellipse 30% 41% at 4% 36%, #ffb54140, #f59b3412 46%, transparent),
+    var(--room-image);
+  transition: opacity 470ms cubic-bezier(.15,.65,.32,1);
+}
+.library-room[data-lit="false"] .cabinet-light {
+  opacity: 0;
+  transition-duration: 320ms;
+}
+.library-room[data-lit="false"]:not([data-dim="true"])::after {
+  background:
+    radial-gradient(ellipse 40% 79% at 0 40%, #030613bd, transparent),
+    linear-gradient(117deg, transparent 48%, #abcfff09 65%, transparent 72%),
+    linear-gradient(#040815c4, #060a1566 20%, transparent 57%, #050a18a8);
+}
+.lamp-pull {
+  position: absolute;
+  top: 11%;
+  left: 0;
+  width: 8.85%;
+  height: 66%;
+  cursor: pointer;
+  touch-action: none;
+  clip-path: polygon(0 0, 54% 3%, 100% 39%, 100% 78%, 36% 78%, 36% 84%, 84% 91%, 84% 100%, 0 100%);
+}
+.lamp-pull span {
+  position: absolute;
+  inset: 40.3% 0 0;
+  overflow: hidden;
+}
+.lamp-pull svg {
+  position: absolute;
+  overflow: visible;
+  top: 0;
+  left: 64%;
+  height: 43.55%;
+  translate: -50% var(--pull, 0px);
+  transform-origin: top center;
+  filter: drop-shadow(2px 4px 2px #100401bd);
+  transition: translate 380ms cubic-bezier(.3,1.9,.42,1), filter 280ms;
+}
+.library-room[data-lit="false"] .lamp-pull svg {
+  filter: saturate(.48) brightness(.76) drop-shadow(2px 3px 2px #000b);
+}
+.library-room .lamp-pull:is(:hover, :focus-visible) svg {
+  filter: brightness(1.25) drop-shadow(0 0 5px #ffbd5680);
+}
+.lamp-pull[data-pulling] { --pull: 9px; cursor: grabbing; }
+@media (aspect-ratio < 11/10) {
+  .lamp-pull { display: none; }
 }
 
 .library-room::after {
   background:
-    linear-gradient(#070504b3, transparent 25%, transparent 65%, #080504bb),
-    radial-gradient(ellipse, transparent 28%, #0b06034d 82%, #040301b8);
+    linear-gradient(#0c0501cc, #0b040256 8%, transparent 25%, transparent 78%, #0c04026b 85%, #090300aa),
+    radial-gradient(ellipse, transparent 43%, #10060136 82%, #07030199);
 }
 
 .library-room[data-dim="true"]::after {
-  background: radial-gradient(ellipse, #07050455 12%, #090704a1 85%),
-    linear-gradient(#090604aa, transparent 38%, #0a0805b3);
+  background: #0e0804bc;
+  backdrop-filter: blur(8px);
 }
 
-@media (max-aspect-ratio: 6/5) {
-  .library-room::before {
-    background-size: cover;
-    background-position: 62% 66%;
-  }
+.library-tools {
+  background: linear-gradient(#10080194, transparent);
+  text-shadow: 0 1px 3px #000;
 }
 
-@media (min-aspect-ratio: 23/10) {
-  .library-room::before {
-    background-size: cover;
-    background-position: center 65%;
-  }
+.library-tools .icon-btn, .shelf-buttons .icon-btn {
+  filter: drop-shadow(0 1px 3px #0b0401);
+  color: #fff1d5;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .shelf-stage {
-    animation: shelf-arrive 650ms ease-out;
-  }
-  @keyframes shelf-arrive {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
+.library-tools [role=group] {
+  background: #190e08b8;
 }
 
-@media (max-width: 440px) {
+.shelf-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.shelf-welcome {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.shelf-caption, .shelf-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #fff1d8;
+  text-shadow: 0 2px 6px #110703, 0 0 20px #160700;
+}
+
+.shelf-caption {
+  top: 11.7%;
+  margin: auto;
+  width: min(88%, 1060px);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.shelf-caption h1 {
+  font: 500 clamp(20px, 4.15dvh, 50px)/1.2 'Playfair Display', serif;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shelf-caption p {
+  font-size: clamp(13px, 1.85dvh, 20px);
+  line-height: 1.2;
+  color: #e2c8a6;
+  margin-top: .85dvh;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shelf-welcome .shelf-caption p {
+  letter-spacing: .14em;
+}
+
+.shelf-actions {
+  top: 90%;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.shelf-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1vw, 16px);
+}
+
+.shelf-actions .binding-button, .shelf-actions .btn-ghost {
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 #fff3, 0 3px 10px #100502a3;
+  font-size: clamp(14px, 1.95dvh, 18px);
+  min-height: 42px;
+}
+.shelf-actions .binding-button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65em;
+  padding: .78em 2.1em;
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid #e3b568;
+  background:
+    repeating-linear-gradient(92deg, #f8e4b908 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(3deg, #0002 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 0%, #335442, #172e25 77%, #0b1914);
+  box-shadow: inset 0 0 0 3px #08160fc2, inset 0 0 0 4px #ba934e,
+    inset 0 0 12px #000b, 0 2px #643911, 0 3px 0 1px #190d05, 0 6px 12px #100402a8;
+  font-family: "PT Serif", serif;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: #ffe4a3;
+  text-shadow: 0 2px 2px #06110b;
+}
+.binding-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(closest-side, #ffe093 55%, #af722a 75%, transparent 90%)
+    left 12px center / 6px 6px no-repeat,
+    radial-gradient(closest-side, #ffe093 55%, #af722a 75%, transparent 90%)
+    right 12px center / 6px 6px no-repeat;
+}
+.binding-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 26%, #ffe1a430, transparent 68%);
+  transform: translateX(-100%);
+}
+.binding-button:hover, .binding-button:focus-visible { filter: brightness(1.15); }
+.binding-button:active { filter: brightness(.96); }
+.shelf-buttons .icon-btn { color: #f3d595; }
+.shelf-actions .btn-ghost, .shelf-buttons .icon-btn {
+  background: #1b0c05db;
+  border: 1px solid #dba96985;
+}
+.shelf-actions .btn-ghost:hover, .shelf-buttons .icon-btn:hover { background: #532d16; }
+
+.shelf-sync {
+  margin-top: 1.25dvh;
+  font-size: clamp(13px, 1.8dvh, 16px);
+  color: #f1d7b4;
+}
+
+@media (max-width: 520px) {
   .library-tools .icon-btn { width: clamp(28px, calc((100vw - 128px) / 7), 40px); }
   .library-tools > .flex { gap: 2px; }
+  .shelf-buttons { padding: 0 10px; }
+  .shelf-actions .binding-button, .shelf-actions .btn-ghost { padding: 10px 13px; line-height: 1.18; }
+  .binding-button::before { display: none; }
+  .shelf-welcome .binding-button { flex-shrink: 0; }
+  .shelf-welcome .btn-ghost { max-width: 205px; }
+}
+
+@media (max-height: 540px) {
+  .library-tools { padding-block: 2px; }
+  .shelf-caption { top: 12%; }
+  .shelf-caption h1 { font-size: 5dvh; }
+  .shelf-caption p { margin-top: 0; font-size: 3.3dvh; }
+  .shelf-actions .binding-button, .shelf-actions .btn-ghost { padding-block: 5px; min-height: 32px; }
+  .shelf-sync { margin-top: 2px; font-size: 12px; }
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  .shelf-stage { animation: shelf-arrive 520ms ease-out; }
+  .shelf-stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: #070402;
+    opacity: 0;
+    transition: opacity 760ms ease-in;
+  }
+  .library-room[data-opening=true] .shelf-stage::before { opacity: .96; }
+  .shelf-caption h1, .shelf-caption p {
+    animation: shelf-lettering 530ms cubic-bezier(.2,.8,.24,1) both;
+  }
+  .shelf-caption p { animation-delay: 85ms; }
+  .binding-button { transition: transform 260ms, filter 250ms; }
+  .binding-button:hover { transform: translateY(-2px); }
+  .binding-button:hover::after, .binding-button:focus-visible::after {
+    transition: transform 780ms;
+    transform: translateX(100%);
+  }
+  .binding-button:active { transform: translateY(2px); transition-duration: 80ms; }
+  .lamp-pull:active svg { rotate: -5deg; }
+  .lamp-pull svg {
+    transition: translate 440ms cubic-bezier(.3,1.9,.42,1),
+      rotate 660ms cubic-bezier(.24,2.1,.4,1), filter 220ms;
+  }
+  .lamp-pull[data-pulling] svg { transition-duration: 75ms, 260ms, 160ms; }
+  .lamp-pull:is(:hover, :focus-visible) svg { translate: -50% var(--pull, 4px); }
+  .library-room[data-opening=true] :is(.shelf-caption, .library-tools, .shelf-actions, .lamp-pull) {
+    opacity: 0;
+    translate: 0 -12px;
+    transition: opacity 240ms, translate 340ms;
+  }
+  .library-room[data-opening=true] .shelf-actions { translate: 0 12px; }
+  @keyframes shelf-arrive { from { opacity: 0; } }
+  @keyframes shelf-lettering {
+    from { opacity: 0; transform: translateY(8px); filter: blur(3px); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-room *, .library-room::before, .library-room::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

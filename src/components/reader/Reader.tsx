@@ -21,6 +21,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import type { PageStore } from "@/lib/client/pageStore";
+import { loadLinen } from "@/lib/client/binding";
+import { rememberCover } from "@/lib/client/coverArt";
 import { openBook, bookOutline } from "@/lib/client/books";
 import { quoteForRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
 import { LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
@@ -112,12 +114,15 @@ export default function Reader({ id }: { id: string }) {
         import("@/lib/client/pageStore"),
         import("@/lib/three/BookScene"),
         ensureFonts(),
+        loadLinen(),
       ]);
       const doc = await openBook(bytes);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
       await pages.init();
       await pages.getWords(data.book.lastPage);
+      if (dead || !host.current) return;
+      const cover = await rememberCover(data.book.id, doc);
       if (dead || !host.current) return;
       engine = new BookScene(
         host.current,
@@ -142,6 +147,7 @@ export default function Reader({ id }: { id: string }) {
         },
         data.book,
         data.book.lastPage,
+        cover,
       );
       scene.current = engine;
       apply(data.annotations);

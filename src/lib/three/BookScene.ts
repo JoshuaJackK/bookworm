@@ -8,6 +8,7 @@ import type { PageStore } from "@/lib/client/pageStore";
 import { quoteForRange, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
 import { LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 import { candleHolder, deskMaterial, fountainPen } from "./desk";
+import { giltCover, jacket } from "@/lib/client/binding";
 import { cloth, frontCover, makeCanvas, pageEdges } from "@/lib/client/textures";
 import { inkDistance } from "@/lib/client/inkBounds";
 import { beginStroke, playFlip, playSettle, playThud, toolTouch } from "@/lib/client/sound";
@@ -181,6 +182,7 @@ export class BookScene {
     private events: BookEvents,
     info: { title: string; author: string; color: string },
     startPage: number,
+    artwork?: HTMLCanvasElement | null,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -235,7 +237,8 @@ export class BookScene {
     cloth(clothCanvas.getContext("2d")!, 512, 720, info.color, 5);
     const clothMap = canvasTexture(clothCanvas);
     const clothMat = new THREE.MeshStandardMaterial({ map: clothMap, bumpMap: clothMap, bumpScale: 0.48, roughness: 0.8 });
-    const artMat = coverMaterial(canvasTexture(frontCover(info.title, info.author, info.color)));
+    const face = artwork ? jacket(artwork, info.color) : giltCover(info.title, info.author, info.color) ?? frontCover(info.title, info.author, info.color);
+    const artMat = coverMaterial(canvasTexture(face));
     const M = 0.056;
     const boardGeo = new RoundedBoxGeometry(1 + M, PH + M * 2, 0.034, 3, 0.009);
     const rightBoard = new THREE.Mesh(boardGeo, clothMat);

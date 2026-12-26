@@ -17,9 +17,12 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LampPull from "./LampPull";
 import CloudDialog from "./CloudDialog";
 import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
+import { loadLinen } from "@/lib/client/binding";
+import { rememberCover, shelfCover } from "@/lib/client/coverArt";
 import { openBook } from "@/lib/client/books";
 import { COVER_COLORS, hashString } from "@/lib/client/textures";
 import type { ShelfScene } from "@/lib/three/ShelfScene";
@@ -58,6 +61,11 @@ export default function Library() {
   const [ready, setReady] = useState(false);
   const [opening, setOpening] = useState(false);
 
+  const toggleLamp = () => {
+    setLamp(!lamp);
+    try { localStorage.setItem("bookworm.shelf.lamp", lamp ? "off" : "on"); } catch { /* Session only */ }
+  };
+
   const refresh = useCallback(async () => {
     try {
       const list = await listBooks();
@@ -86,6 +94,7 @@ export default function Library() {
       }
     }
     const initial = window.setTimeout(() => {
+      try { setLamp(localStorage.getItem("bookworm.shelf.lamp") !== "off"); } catch { /* Use default light */ }
       receiveLink();
       setCloud(!!cloudCode());
       void refresh();
@@ -121,13 +130,15 @@ export default function Library() {
 
   useEffect(() => {
     let dead = false;
-    void Promise.all([import("@/lib/three/ShelfScene"), ensureFonts()]).then(([mod]) => {
+    void Promise.all([import("@/lib/three/ShelfScene"), ensureFonts(), loadLinen()]).then(([mod]) => {
       if (dead || !host.current) return;
       try {
         shelf.current = new mod.ShelfScene(
           host.current,
           (id) => setSelected(id),
           (id) => router.push(readerPath(id)),
+          () => fileInput.current?.click(),
+          () => setOpening(true),
         );
         setReady(true);
       } catch {
@@ -143,14 +154,22 @@ export default function Library() {
   }, [router]);
 
   useEffect(() => {
-    if (ready) shelf.current?.setBooks(visible, current?.id ?? null);
-  }, [ready, visible, current?.id]);
+    if (!ready || !shelf.current) return;
+    shelf.current.setBooks(visible, current?.id ?? null, books?.length === 0);
+    if (!current || listView) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void shelfCover(current).then(cover => {
+        if (active && cover) shelf.current?.setCover(current.id, cover);
+      }).catch(() => {});
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [ready, visible, current, books, listView]);
 
   useEffect(() => shelf.current?.setLamp(lamp), [lamp, ready]);
 
   const open = useCallback(
     (id: string) => {
-      setOpening(true);
       if (!listView && id === current?.id && shelf.current) shelf.current.openSelected();
       else router.push(readerPath(id));
     },
@@ -159,14 +178,15 @@ export default function Library() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (panel || (e.target as HTMLElement).tagName === "INPUT" || !visible.length) return;
+      if (panel || opening || (e.target as HTMLElement).closest("input, textarea, select") || !visible.length) return;
+      if (e.key === "Enter" && (e.target as HTMLElement).closest("button, a")) return;
       if (e.key === "ArrowRight") setSelected(visible[Math.min(index + 1, visible.length - 1)].id);
       if (e.key === "ArrowLeft") setSelected(visible[Math.max(index - 1, 0)].id);
       if (e.key === "Enter" && current) open(current.id);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [visible, index, current, panel, open]);
+  }, [visible, index, current, panel, open, opening]);
 
   const addFile = useCallback(
     async (file: File) => {
@@ -179,13 +199,18 @@ export default function Library() {
       try {
         const doc = await openBook(new Uint8Array(await file.arrayBuffer()), format);
         const pageCount = doc.numPages;
-        await doc.pdf?.loadingTask.destroy();
         const meta = doc.title;
         const title = meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name;
         const color = COVER_COLORS[hashString(title) % COVER_COLORS.length];
-        const book = await uploadBook(file, { title, author: doc.author ?? "", pageCount, color }, (p) =>
-          setUpload({ name: title, p }),
-        );
+        let book: BookMeta;
+        try {
+          book = await uploadBook(file, { title, author: doc.author ?? "", pageCount, color }, (p) =>
+            setUpload({ name: title, p }),
+          );
+          await rememberCover(book.id, doc);
+        } finally {
+          await doc.pdf?.loadingTask.destroy();
+        }
         await refresh();
         setSort("added");
         setSelected(book.id);
@@ -224,14 +249,14 @@ export default function Library() {
   };
 
   const empty = books !== null && books.length === 0;
-  const next = index >= 0 ? visible[index + 1] : undefined;
 
   return (
     <main
       className="library-room relative isolate flex h-dvh flex-col overflow-hidden bg-black"
-      style={{ "--room-image": 'url("' + basePath + '/library.png")' } as React.CSSProperties}
+      style={{ "--room-image": 'url("' + basePath + '/cabinet.webp")' } as React.CSSProperties}
       data-lit={lamp}
-      data-dim={listView || empty}
+      data-opening={opening && !listView}
+      data-dim={listView && !empty}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -244,7 +269,8 @@ export default function Library() {
         if (f) void addFile(f);
       }}
     >
-      <header className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
+      <div aria-hidden="true" className="cabinet-light" />
+      <header inert={opening} className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
         <div className="flex items-center gap-1">
           <button className="icon-btn" data-on={listView} onClick={() => setListView((v) => !v)} aria-label={tr("Список")} title={tr("Список")}>
             <List size={20} />
@@ -289,7 +315,7 @@ export default function Library() {
           <button className="icon-btn" onClick={() => setPanel("info")} aria-label={tr("О приложении")} title={tr("О приложении")}>
             <Info size={20} />
           </button>
-          <button className="icon-btn" data-on={lamp} onClick={() => setLamp((v) => !v)} aria-label={tr("Лампа")} title={tr("Лампа")}>
+          <button className="icon-btn" data-on={lamp} aria-pressed={lamp} onClick={toggleLamp} aria-label={tr("Лампа")} title={tr(lamp ? "Выключить лампу" : "Включить лампу")}>
             <Lamp size={20} />
           </button>
           <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={tr("Добавить книгу")} title={tr("Добавить книгу")}>
@@ -313,31 +339,19 @@ export default function Library() {
         }}
       />
 
+      <div ref={host} className={`shelf-stage ${listView && !empty ? "invisible" : ""}`} />
+
+      {(!listView || empty) && <LampPull lit={lamp} onToggle={toggleLamp} />}
+
       {!listView && current && (
-        <div
-          key={current.id}
-          className={`rise pointer-events-none relative z-10 shrink-0 px-4 text-center transition-opacity duration-500 ${opening ? "!opacity-0" : ""}`}
-        >
-          <h1 className="mx-auto line-clamp-2 max-w-5xl font-['Playfair_Display'] text-3xl font-medium leading-tight tracking-tight sm:text-5xl lg:text-6xl">
-            {current.title}
-          </h1>
-          <p className="mt-2 text-sm text-white/45">
-            {[current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")]
-              .filter(Boolean)
-              .join("  ·  ")}
-          </p>
-          {next && (
-            <span className="absolute -right-4 top-2 hidden max-w-[14vw] overflow-hidden whitespace-nowrap font-['Playfair_Display'] text-3xl italic text-white/20 [mask-image:linear-gradient(90deg,#000,transparent)] xl:block">
-              {next.title}
-            </span>
-          )}
+        <div key={current.id} className="shelf-caption">
+          <h1 title={current.title}>{current.title}</h1>
+          <p>{[current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")].filter(Boolean).join("  ·  ")}</p>
         </div>
       )}
 
-      <div ref={host} className={`shelf-stage min-h-0 flex-1 ${listView || empty ? "invisible absolute inset-0" : ""}`} />
-
       {listView && !empty && (
-        <ul className="thin-scroll mx-auto w-full max-w-3xl flex-1 space-y-2 overflow-y-auto px-4 pb-8">
+        <ul className="thin-scroll relative z-10 mx-auto w-full max-w-3xl flex-1 space-y-2 overflow-y-auto px-4 pb-8">
           {visible.map((b, i) => (
             <li key={b.id} className="rise" style={{ animationDelay: `${i * 40}ms` }}>
               <button
@@ -361,40 +375,39 @@ export default function Library() {
       )}
 
       {empty && (
-        <section className="rise flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
-          <p className="mb-5 text-sm font-medium uppercase tracking-[0.32em] text-[#e3c990]">Bookworm</p>
-          <h1 className="max-w-3xl font-['Playfair_Display'] text-4xl leading-tight sm:text-6xl">
-            {tr("Ваша книга в 3D")}
-          </h1>
-          <p className="mt-5 max-w-xl text-white/55">
-            {tr("Перетащите сюда PDF, EPUB, FB2, TXT или CBZ либо выберите файл на устройстве.")}
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <button className="btn-gold" onClick={() => fileInput.current?.click()}>
-              {tr("Выбрать книгу")}
-            </button>
-            <button className="btn-ghost" onClick={addDemo}>
-              {tr("Поставить на полку демо-книгу")}
-            </button>
+        <section className="shelf-welcome rise">
+          <div className="shelf-caption">
+            <h1>{tr("Ваша книга в 3D")}</h1>
+            <p title={tr("Перетащите сюда PDF, EPUB, FB2, TXT или CBZ либо выберите файл на устройстве.")}>PDF · EPUB · FB2 · TXT · CBZ</p>
           </div>
-          {cloud ? <p className="mt-6 text-sm text-white/60">{tr("Облачная библиотека подключена")}</p> :
-          <button className="mt-6 cursor-pointer text-sm text-white/40 underline underline-offset-4" onClick={() => setPanel("sync")}>
-            {isStatic ? tr("Синхронизация между устройствами") : tr("У меня уже есть код библиотеки")}
-          </button>}
+          <div className="shelf-actions">
+            <div className="shelf-buttons">
+              <button className="binding-button" onClick={() => fileInput.current?.click()}>
+                {tr("Выбрать книгу")}
+              </button>
+              <button className="btn-ghost" onClick={addDemo}>
+                {tr("Поставить на полку демо-книгу")}
+              </button>
+            </div>
+            {cloud ? <p className="shelf-sync">{tr("Облачная библиотека подключена")}</p> :
+            <button className="shelf-sync cursor-pointer underline underline-offset-4" onClick={() => setPanel("sync")}>
+              {isStatic ? tr("Синхронизация между устройствами") : tr("У меня уже есть код библиотеки")}
+            </button>}
+          </div>
         </section>
       )}
 
-      {!listView && !empty && books !== null && !current && <p className="pb-10 text-center text-white/45">{tr("Ничего не найдено")}</p>}
+      {!listView && !empty && books !== null && !current && <p className="shelf-caption">{tr("Ничего не найдено")}</p>}
       {books === null && <p className="absolute inset-x-0 top-1/2 animate-pulse text-center text-white/40">{tr("Зажигаем лампу…")}</p>}
 
       {!listView && current && (
         <footer
-          className={`relative z-10 flex items-center justify-center gap-2 p-4 transition-opacity ${opening ? "opacity-0" : ""}`}
+          inert={opening} className="shelf-actions shelf-buttons"
         >
           <button className="icon-btn" onClick={() => setPanel("edit")} aria-label={tr("Изменить обложку и название")} title={tr("Изменить")}>
             <Pencil size={18} />
           </button>
-          <button className="btn-gold flex items-center gap-2" onClick={() => open(current.id)}>
+          <button className="binding-button" onClick={() => open(current.id)}>
             <BookOpen size={18} /> {current.lastOpenedAt ? tr("Продолжить чтение") : tr("Открыть книгу")}
           </button>
           <button className="icon-btn" onClick={() => setPanel("delete")} aria-label={tr("Удалить")} title={tr("Удалить")}>

@@ -46,6 +46,8 @@
   "Название или автор": "Title or author",
   "О приложении": "About Bookworm",
   "Лампа": "Lamp",
+  "Выключить лампу": "Turn the lamp off",
+  "Включить лампу": "Turn the lamp on",
   "{0} стр.": "{0} pages",
   "прочитано {0}%": "{0}% read",
   "новая": "New",

@@ -103,6 +103,10 @@ async function archive(bytes: Uint8Array, blocks: Block[], expected?: string) {
   const pkg = xml(decode(files[path]));
   const manifest = new Map(elements(pkg, "item").map(el =>
     [el.getAttribute("id"), relative(path, el.getAttribute("href") ?? "")]));
+  const coverId = elements(pkg, "meta").find(el => el.getAttribute("name") === "cover")?.getAttribute("content");
+  const coverItem = elements(pkg, "item").find(el => el.getAttribute("properties")?.split(/\s+/).includes("cover-image"));
+  const coverPath = manifest.get(coverItem?.getAttribute("id") || coverId || "");
+  const cover = coverPath && files[coverPath] ? blob(files[coverPath]) : undefined;
   for (const item of elements(pkg, "itemref")) {
     const file = manifest.get(item.getAttribute("idref"));
     if (!file || !files[file]) invalid();
@@ -118,7 +122,7 @@ async function archive(bytes: Uint8Array, blocks: Block[], expected?: string) {
       return data ? blob(data) : undefined;
     }, blocks);
   }
-  return { title: value(pkg, "title"), author: value(pkg, "creator") };
+  return { cover, title: value(pkg, "title"), author: value(pkg, "creator") };
 }
 
 // Storage retains original bytes, including for libraries created before multi-format support.
@@ -130,7 +134,7 @@ export async function openBook(bytes: Uint8Array, expected?: string) {
     return { pdf, title: info.Title?.trim(), author: info.Author, numPages: pdf.numPages };
   }
   const blocks: Block[] = [];
-  let meta = { title: "", author: "" };
+  let meta: { title: string; author: string; cover?: Blob } = { title: "", author: "" };
   if (head.startsWith("PK\u0003\u0004") || expected === "epub" || expected === "cbz") {
     meta = await archive(bytes, blocks, expected);
   } else {
@@ -142,7 +146,9 @@ export async function openBook(bytes: Uint8Array, expected?: string) {
     }
   }
   const flow = await paginate(blocks);
-  return { flow, ...meta, numPages: flow.numPages };
+  const first = blocks.find(b => !("break" in b));
+  const cover = meta.cover ?? (first && "image" in first ? first.image : undefined);
+  return { flow, ...meta, cover, numPages: flow.numPages };
 }
 
 export type BookDocument = Awaited<ReturnType<typeof openBook>>;
