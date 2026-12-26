@@ -8,13 +8,20 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 
 **[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
-## [▶ Watch the Bookworm demo · 1 min 41 sec](https://resarytrew.github.io/bookworm/bookworm-demo.mp4)
+## Watch the Bookworm demo
 
-[![Play the demo showing a page turning in a physics textbook](docs/bookworm-demo.jpg)](https://resarytrew.github.io/bookworm/bookworm-demo.mp4)
+https://github.com/user-attachments/assets/a03b2edc-7f04-478e-ae2b-09d0d530532b
 
-Follow a 189-page physics textbook from import to the next reading session. The video uses the Russian interface and Russian captions, with the original page and pen sounds.
+Follow a 189-page physics textbook from import to the next reading session. The demo uses the Russian interface and Russian captions. Unmute the player to hear the pages turn and the pen move across the paper.
 
-[Import and lighting](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=0) · [Page turns and chapters](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=16) · [Highlights and notes](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=29) · [Bookmarks](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=48) · [Export notes](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=69) · [Resume reading](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=86)
+| Time | In the demo |
+| --- | --- |
+| 0:00 | Import a PDF and adjust the library lamp |
+| 0:16 | Turn pages and navigate by chapter |
+| 0:29 | Highlight, underline and write a margin note |
+| 0:48 | Bookmark a page and change the lighting |
+| 1:09 | Export notes and switch to reading mode |
+| 1:26 | Reopen the book at the saved spread |
 
 ## Your first book
 
