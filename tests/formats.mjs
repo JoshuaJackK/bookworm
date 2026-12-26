@@ -1,0 +1,80 @@
+// Run after npm run build:pages with Chrome installed.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { strToU8, zipSync } from "fflate";
+
+function zip(files) {
+  const bytes = Object.entries(files).map(([name, data]) =>
+    [name, typeof data === "string" ? strToU8(data) : data]);
+  return Buffer.from(zipSync(Object.fromEntries(bytes)));
+}
+
+const text = "Литература и физика. Наблюдения за движением планет и звёзд.\n".repeat(65);
+const browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
+const base = "http://localhost/bookworm/";
+const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
+  txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png" };
+
+async function check(ext, buffer) {
+  console.log("Checking", ext);
+  const page = await browser.newPage({ deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.setDefaultTimeout(90000);
+  await page.route("**/*", async route => {
+    const url = route.request().url().split("?")[0];
+    if (!url.startsWith(base)) return route.abort();
+    const path = url.slice(base.length) + (url.endsWith("/") ? "index.html" : "");
+    const body = await readFile("site/out/" + path).catch(() => null);
+    if (!body) return route.fulfill({ status: 404 });
+    return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
+  });
+  await page.goto(base);
+  await page.getByText("Поставить на полку демо-книгу").waitFor();
+  await page.locator("input[type=file]").first().setInputFiles({
+    name: "Sample." + ext, mimeType: "application/octet-stream", buffer,
+  });
+  await page.getByText("Открыть книгу").waitFor();
+  if (ext === "epub") await page.getByText("Этюды", { exact: true }).first().waitFor();
+  await page.getByLabel("Список", { exact: true }).click();
+  await page.locator("ul button").first().click();
+  const ready = () => page.getByLabel("Вперёд", { exact: true }).waitFor();
+  await ready();
+  // The book opens over several frames even on software WebGL.
+  const frames = n => page.evaluate(n => new Promise(resolve => {
+    function frame() { if (--n) requestAnimationFrame(frame); else resolve(); }
+    frame();
+  }), n);
+  await Promise.all([frames(48), page.waitForTimeout(2400)]);
+  await page.keyboard.press("ArrowRight");
+  const count = page.locator("span.tabular-nums").first();
+  await page.waitForFunction(() => document.querySelector("span.tabular-nums")?.textContent.startsWith("2"));
+  await Promise.all([frames(26), page.waitForTimeout(1500)]);
+  assert.equal(await count.innerText(), "2–3");
+  await page.reload();
+  await ready();
+  assert.equal(await count.innerText(), "2–3");
+  assert.deepEqual(errors, []);
+  console.log(ext, "import, turn, reload OK");
+  await page.close();
+}
+
+try {
+  const cover = await readFile("public/library.png");
+  await check("epub", zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml": '<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>',
+    "OPS/book.opf": '<package><metadata><title>Этюды</title></metadata><manifest><item id="b" href="ch/b.xhtml"/><item id="a" href="a.xhtml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+    "OPS/a.xhtml": "<html><body><h1>Первая глава</h1><p>Начало книги</p></body></html>",
+    "OPS/ch/b.xhtml": '<html><body><h1>Вторая глава</h1><img src="../art.png"/></body></html>',
+    "OPS/art.png": cover,
+  }));
+  await check("fb2", Buffer.from("<FictionBook><body><section><p>" +
+    text.replaceAll("\n", "</p><p>") + "</p></section></body></FictionBook>"));
+  await check("txt", Buffer.from(text));
+  await check("cbz", zip({ "10.png": cover, "1.png": cover, "2.png": cover }));
+  await check("pdf", await readFile("public/demo.pdf"));
+} finally {
+  await browser.close();
+}

@@ -170,7 +170,7 @@ export default function SidePanel({
             ))
           ) : (
             <>
-              <p className="mb-3 text-sm text-white/45">{tr("В этом PDF нет оглавления. Перейдите по страницам:")}</p>
+              <p className="mb-3 text-sm text-white/45">{tr("В книге нет оглавления. Перейдите по страницам:")}</p>
               <div className="grid grid-cols-5 gap-1">
                 {Array.from({ length: Math.min(store.count, 500) }, (_, i) => (
                   <button key={i} className="cursor-pointer rounded-md bg-white/5 py-2 text-xs hover:bg-white/15" onClick={() => onJump(i + 1)}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { translate as tr } from "@/lib/client/i18n";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { BookDocument } from "./books";
 import * as THREE from "three";
 import type { Annotation } from "@/lib/types";
 import type { Rect, Word } from "./pdf";
@@ -41,7 +41,7 @@ export class PageStore {
   maxAnisotropy = 8;
 
   constructor(
-    private doc: PDFDocumentProxy,
+    private doc: BookDocument,
     private meta: { title: string; author: string },
     private paper: Settings["paper"],
   ) {
@@ -49,9 +49,11 @@ export class PageStore {
   }
 
   async init() {
-    const page = await this.doc.getPage(1);
-    const v = page.getViewport({ scale: 1 });
-    this.aspect = Math.min(1.7, Math.max(0.65, v.height / v.width));
+    if (this.doc.pdf) {
+      const page = await this.doc.pdf.getPage(1);
+      const v = page.getViewport({ scale: 1 });
+      this.aspect = Math.min(1.7, Math.max(0.65, v.height / v.width));
+    } else this.aspect = this.doc.flow.aspect;
     const big = Math.min(window.innerWidth, window.innerHeight) > 700;
     this.H = big ? 1900 : 1400;
     this.W = Math.round(this.H / this.aspect);
@@ -181,7 +183,8 @@ export class PageStore {
   }
 
   async renderRaw(n: number, W: number, H: number) {
-    const page = await this.doc.getPage(n);
+    if (!this.doc.pdf) return this.doc.flow.render(n, W, H);
+    const page = await this.doc.pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
     const scale = Math.min(W / base.width, H / base.height);
     const viewport = page.getViewport({ scale });
@@ -483,7 +486,8 @@ export class PageStore {
 
   private async extract(n: number): Promise<Word[]> {
     if (n < 1 || n > this.count) return [];
-    const page = await this.doc.getPage(n);
+    if (!this.doc.pdf) return this.doc.flow.words(n);
+    const page = await this.doc.pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
     const { W, H } = this;
     const scale = Math.min(W / base.width, H / base.height);
@@ -547,6 +551,6 @@ export class PageStore {
     this.disposed = true;
     this.entries.forEach((e) => e.texture.dispose());
     this.entries.clear();
-    void this.doc.loadingTask.destroy();
+    void this.doc.pdf?.loadingTask.destroy();
   }
 }

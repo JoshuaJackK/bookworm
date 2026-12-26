@@ -21,7 +21,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import type { PageStore } from "@/lib/client/pageStore";
-import { quoteForRange, openPdf, OutlineItem, readOutline, Rect, rectsForRange } from "@/lib/client/pdf";
+import { openBook, bookOutline } from "@/lib/client/books";
+import { quoteForRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
 import { LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
 import { startAmbience } from "@/lib/client/sound";
 import { useSettings } from "@/lib/client/useSettings";
@@ -112,8 +113,8 @@ export default function Reader({ id }: { id: string }) {
         import("@/lib/three/BookScene"),
         ensureFonts(),
       ]);
-      const doc = await openPdf(bytes);
-      if (dead || !host.current) return void doc.loadingTask.destroy();
+      const doc = await openBook(bytes);
+      if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
       await pages.init();
       await pages.getWords(data.book.lastPage);
@@ -147,7 +148,7 @@ export default function Reader({ id }: { id: string }) {
       setPage(data.book.lastPage);
       setStore(pages);
       setLoad(1);
-      void readOutline(doc).then((o) => !dead && setOutline(o));
+      void bookOutline(doc).then((o) => !dead && setOutline(o));
       if (cloudCode()) {
         if (!data.book.lastOpenedAt) void patchBook(id, { lastOpenedAt: new Date().toISOString() }).catch(() => {});
       } else void patchBook(id, { lastPage: data.book.lastPage, lastDevice: deviceName() })

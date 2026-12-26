@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CloudDialog from "./CloudDialog";
 import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
-import { openPdf } from "@/lib/client/pdf";
+import { openBook } from "@/lib/client/books";
 import { COVER_COLORS, hashString } from "@/lib/client/textures";
 import type { ShelfScene } from "@/lib/three/ShelfScene";
 import { BookMeta, MAX_FILE_SIZE } from "@/lib/types";
@@ -171,19 +171,19 @@ export default function Library() {
   const addFile = useCallback(
     async (file: File) => {
       setError("");
-      if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return setError(tr("Нужен файл в формате PDF."));
+      const format = file.name.match(/\.(pdf|epub|fb2|txt|cbz)$/i)?.[1].toLowerCase() ?? (file.type === "application/pdf" ? "pdf" : null);
+      if (!format) return setError(tr("Поддерживаются PDF, EPUB, FB2, TXT и CBZ."));
       if (file.size > MAX_FILE_SIZE) return setError(tr("Файл больше 120 МБ."));
-      const name = file.name.replace(/\.pdf$/i, "").replace(/_+/g, " ");
+      const name = file.name.replace(/\.(pdf|epub|fb2|txt|cbz)$/i, "").replace(/_+/g, " ");
       setUpload({ name, p: 0 });
       try {
-        const doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
-        const info = ((await doc.getMetadata().catch(() => null))?.info ?? {}) as { Title?: string; Author?: string };
+        const doc = await openBook(new Uint8Array(await file.arrayBuffer()), format);
         const pageCount = doc.numPages;
-        await doc.loadingTask.destroy();
-        const meta = info.Title?.trim();
+        await doc.pdf?.loadingTask.destroy();
+        const meta = doc.title;
         const title = meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name;
         const color = COVER_COLORS[hashString(title) % COVER_COLORS.length];
-        const book = await uploadBook(file, { title, author: info.Author ?? "", pageCount, color }, (p) =>
+        const book = await uploadBook(file, { title, author: doc.author ?? "", pageCount, color }, (p) =>
           setUpload({ name: title, p }),
         );
         await refresh();
@@ -292,7 +292,7 @@ export default function Library() {
           <button className="icon-btn" data-on={lamp} onClick={() => setLamp((v) => !v)} aria-label={tr("Лампа")} title={tr("Лампа")}>
             <Lamp size={20} />
           </button>
-          <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={tr("Добавить PDF")} title={tr("Добавить PDF")}>
+          <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={tr("Добавить книгу")} title={tr("Добавить книгу")}>
             <Plus size={22} />
           </button>
           <button className="icon-btn" data-on={cloud} onClick={() => setPanel("sync")} aria-label={tr("Синхронизация")} title={cloud ? tr("Облачная библиотека подключена") : tr("Синхронизация")}>
@@ -304,7 +304,7 @@ export default function Library() {
       <input
         ref={fileInput}
         type="file"
-        accept="application/pdf,.pdf"
+        accept=".pdf,.epub,.fb2,.txt,.cbz,application/pdf,application/epub+zip,text/plain,application/vnd.comicbook+zip"
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -364,14 +364,14 @@ export default function Library() {
         <section className="rise flex flex-1 flex-col items-center justify-center px-6 pb-16 text-center">
           <p className="mb-5 text-sm font-medium uppercase tracking-[0.32em] text-[#e3c990]">Bookworm</p>
           <h1 className="max-w-3xl font-['Playfair_Display'] text-4xl leading-tight sm:text-6xl">
-            {tr("Ваш PDF, переплетённый в настоящую книгу")}
+            {tr("Ваша книга в 3D")}
           </h1>
           <p className="mt-5 max-w-xl text-white/55">
-            {tr("Свет настольной лампы, шелест страниц, шёлковая закладка и пометки на полях. Перетащите файл сюда или выберите его на устройстве.")}
+            {tr("Перетащите сюда PDF, EPUB, FB2, TXT или CBZ либо выберите файл на устройстве.")}
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <button className="btn-gold" onClick={() => fileInput.current?.click()}>
-              {tr("Выбрать PDF")}
+              {tr("Выбрать книгу")}
             </button>
             <button className="btn-ghost" onClick={addDemo}>
               {tr("Поставить на полку демо-книгу")}
@@ -438,7 +438,7 @@ export default function Library() {
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">
             <li>{tr("← → или свайп — выбрать книгу, Enter или клик — открыть.")}</li>
-            <li>{tr("Перетащите PDF в окно, чтобы добавить его (до 120 МБ).")}</li>
+            <li>{tr("Перетащите PDF, EPUB, FB2, TXT или CBZ в окно (до 120 МБ).")}</li>
             <li>{tr("Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.")}</li>
             <li>{tr("Значок устройств вверху — синхронизация по коду библиотеки.")}</li>
           </ul>

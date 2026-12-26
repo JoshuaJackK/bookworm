@@ -10,8 +10,8 @@ export function LanguageMetadata() {
     document.documentElement.lang = language;
   }, [language]);
   return <>
-    <title>{tr("Bookworm — PDF как настоящая книга")}</title>
-    <meta name="description" content={tr("Превратите любой PDF в живую 3D-книгу: свет лампы, шелест страниц, закладки и заметки.")} />
+    <title>{tr("Bookworm — 3D-читалка")}</title>
+    <meta name="description" content={tr("Читайте PDF, EPUB, FB2, TXT и CBZ в 3D с закладками и заметками.")} />
   </>;
 }
 

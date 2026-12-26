@@ -4,7 +4,7 @@
 [![Node.js 24](https://img.shields.io/badge/Node.js-24-417e38)](https://nodejs.org/)
 [![Open Bookworm](https://img.shields.io/badge/Open_Bookworm-GitHub_Pages-895b34)](https://resarytrew.github.io/bookworm/)
 
-Bookworm turns a PDF into a three-dimensional book you can open, leaf through, and annotate. The page bends where you pick it up, the stack shifts as you read, and a ribbon marks your place.
+Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book you can open, leaf through, and annotate. The page bends where you pick it up, the stack shifts as you read, and a ribbon marks your place.
 
 **[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
@@ -12,14 +12,14 @@ Bookworm turns a PDF into a three-dimensional book you can open, leaf through, a
 
 ## Your first book
 
-1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Russian is the default. Choose **EN** on the shelf or **English** in the reader settings. Bookworm remembers the interface language in this browser. Your PDFs, notes and reading position stay unchanged.
-2. Drop a PDF onto the shelf or choose **Choose PDF** (Выбрать PDF). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
+1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Russian is the default. Choose **EN** on the shelf or **English** in the reader settings. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
+2. Drop a PDF, EPUB, FB2, TXT or CBZ file onto the shelf or choose **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
 ## Reading and annotation
 
-- **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light. The 3D view preserves the original PDF layout.
+- **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light. The 3D view preserves the original PDF layout. EPUB and FB2 use Bookworm typography with illustrations on separate pages. TXT supports UTF-8, Windows-1251 and UTF-16 with a byte order mark. CBZ images appear in natural filename order. Encrypted ebooks are unsupported.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom. Tool sounds and page sounds have separate controls.
 - **Navigation.** Search the text, follow the PDF outline when available, and revisit bookmarks and annotations.
@@ -51,11 +51,11 @@ The cloud shelf is separate from the browser shelf. Import copies missing book I
 
 | Edition | Storage | Scope |
 | --- | --- | --- |
-| [GitHub Pages](https://resarytrew.github.io/bookworm/) | IndexedDB for PDFs and annotations, local storage for preferences | Current browser profile |
+| [GitHub Pages](https://resarytrew.github.io/bookworm/) | IndexedDB for books and annotations, local storage for preferences | Current browser profile |
 | GitHub Pages with sync enabled | Encrypted Firestore documents | Devices connected by private code |\n| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
 | Self-hosted server | PostgreSQL via `DATABASE_URL` | Devices linked with the same library code |
 
-By default the hosted reader keeps PDFs in the browser. Cloud storage is opt-in. Keep the original file. Clearing site data, using a temporary profile, or browser storage eviction can remove the local library. The import limit is **120 MB per PDF**, subject to available browser storage.
+By default the hosted reader keeps books in the browser. Cloud storage is opt-in. Keep the original file. Clearing site data, using a temporary profile, or browser storage eviction can remove the local library. The import limit is **120 MB per book**, subject to available browser storage.
 
 ## Development
 
@@ -75,6 +75,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm test` | Run annotation geometry and word selection tests |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
+| `node tests/formats.mjs` | After building Pages, test import, page turns and reload for all five formats in Chrome |
 | `npm run build` | Build the Next.js server edition |
 
 ## Deployment
