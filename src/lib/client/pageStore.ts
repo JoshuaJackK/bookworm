@@ -1,0 +1,547 @@
+"use client";
+
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import * as THREE from "three";
+import type { Annotation } from "@/lib/types";
+import type { Rect, Word } from "./pdf";
+import { alignInk } from "./inkBounds";
+import { PAPERS, Settings } from "./settings";
+import { hashString, makeCanvas, marbledPaper, ornament, rng, wrapText } from "./textures";
+
+interface Entry {
+  n: number;
+  canvas: HTMLCanvasElement;
+  texture: THREE.CanvasTexture;
+  raw: HTMLCanvasElement | null;
+  reversePrint?: HTMLCanvasElement;
+  inked: { paper: string; canvas: HTMLCanvasElement } | null;
+  dirty: boolean;
+  used: number;
+}
+
+export class PageStore {
+  readonly count: number;
+  aspect = 1.414;
+  W = 1100;
+  H = 1556;
+  private entries = new Map<number, Entry>();
+  private words = new Map<number, Promise<Word[]>>();
+  private wordsNow = new Map<number, Word[]>();
+  private aligned = new Set<number>();
+  private annotations: Annotation[] = [];
+  private draft: Annotation | null = null;
+  private flash: { page: number; rects: Rect[] } | null = null;
+  private pinned = new Set<number>();
+  private queue: number[] = [];
+  private rendering = false;
+  private clock = 0;
+  private lining?: HTMLCanvasElement;
+  private disposed = false;
+  maxAnisotropy = 8;
+
+  constructor(
+    private doc: PDFDocumentProxy,
+    private meta: { title: string; author: string },
+    private paper: Settings["paper"],
+  ) {
+    this.count = doc.numPages;
+  }
+
+  async init() {
+    const page = await this.doc.getPage(1);
+    const v = page.getViewport({ scale: 1 });
+    this.aspect = Math.min(1.7, Math.max(0.65, v.height / v.width));
+    const big = Math.min(window.innerWidth, window.innerHeight) > 700;
+    this.H = big ? 1900 : 1400;
+    this.W = Math.round(this.H / this.aspect);
+  }
+
+  setPaper(paper: Settings["paper"]) {
+    if (paper === this.paper) return;
+    this.paper = paper;
+    this.invalidate();
+  }
+
+  setAnnotations(list: Annotation[]) {
+    const affected = new Set<number>();
+    const previous = new Map(this.annotations.map(a => [a.id, a]));
+    for (const a of list) {
+      const old = previous.get(a.id);
+      if (old !== a) {
+        affected.add(a.page);
+        if (old) affected.add(old.page);
+      }
+      previous.delete(a.id);
+    }
+    for (const removed of previous.values()) affected.add(removed.page);
+    this.annotations = list;
+    affected.forEach(n => this.invalidate(n));
+  }
+
+  setDraft(draft: Annotation | null) {
+    const prev = this.draft?.page;
+    this.draft = draft;
+    if (prev !== undefined) this.invalidate(prev);
+    if (draft && draft.page !== prev) this.invalidate(draft.page);
+  }
+
+  setFlash(flash: { page: number; rects: Rect[] } | null) {
+    const prev = this.flash?.page;
+    this.flash = flash;
+    this.invalidate(prev ?? -1);
+    this.invalidate(flash?.page ?? -1);
+  }
+
+  private invalidate(n?: number) {
+    if (n === undefined) this.entries.forEach((e) => (e.dirty = true));
+    else {
+      const e = this.entries.get(n);
+      if (e) e.dirty = true;
+    }
+  }
+
+  texture(n: number): THREE.CanvasTexture {
+    return this.entry(n).texture;
+  }
+
+  private entry(n: number): Entry {
+    n = Math.max(0, Math.min(n, this.count + 1));
+    let e = this.entries.get(n);
+    if (!e) {
+      const canvas = makeCanvas(this.W, this.H);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = this.maxAnisotropy;
+      e = { n, canvas, texture, raw: null, inked: null, dirty: true, used: 0 };
+      this.entries.set(n, e);
+      this.compose(e);
+      if (n >= 1 && n <= this.count) this.enqueue(n);
+    }
+    e.used = ++this.clock;
+    return e;
+  }
+
+  /** Страницы, видимые сейчас (pin), и соседние — для предварительной отрисовки. */
+  want(visible: number[]) {
+    this.pinned = new Set(visible);
+    const around = visible.flatMap((n) => [n, n + 2, n - 2, n + 1, n - 1]);
+    for (const n of around) if (n >= 0 && n <= this.count + 1) this.entry(n);
+    for (const n of visible) if (n >= 1 && n <= this.count) void this.getWords(n);
+    this.evict();
+  }
+
+  private evict() {
+    if (this.entries.size <= 16) return;
+    const old = [...this.entries.values()].filter((e) => !this.pinned.has(e.n)).sort((a, b) => a.used - b.used);
+    for (const e of old.slice(0, this.entries.size - 16)) {
+      e.texture.dispose();
+      e.canvas.width = e.canvas.height = 1;
+      this.entries.delete(e.n);
+    }
+  }
+
+  private enqueue(n: number) {
+    if (!this.queue.includes(n)) this.queue.push(n);
+    void this.pump();
+  }
+
+  private async pump() {
+    if (this.rendering || this.disposed) return;
+    this.rendering = true;
+    while (this.queue.length && !this.disposed) {
+      const i = Math.max(0, this.queue.findIndex((n) => this.pinned.has(n)));
+      const [n] = this.queue.splice(i, 1);
+      const e = this.entries.get(n);
+      if (!e || e.raw) continue;
+      try {
+        const raw = await this.renderRaw(n, this.W, this.H);
+        if (this.disposed || this.entries.get(n) !== e) continue;
+        e.raw = raw;
+        this.alignWords(n);
+        // Мелкая копия печати видна с оборота, без пометок читателя.
+        const print = makeCanvas(360, 360 * this.aspect);
+        const ctx = print.getContext("2d")!;
+        ctx.translate(print.width, 0);
+        ctx.scale(-1, 1);
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(raw, 0, 0, print.width, print.height);
+        e.reversePrint = print;
+        this.invalidate(n % 2 ? n + 1 : n - 1);
+        e.dirty = true;
+      } catch (err) {
+        if (!this.disposed) console.warn("Не удалось отрисовать страницу", n, err);
+      }
+    }
+    this.rendering = false;
+  }
+
+  async renderRaw(n: number, W: number, H: number) {
+    const page = await this.doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(W / base.width, H / base.height);
+    const viewport = page.getViewport({ scale });
+    const inner = makeCanvas(viewport.width, viewport.height);
+    await page.render({ canvas: inner, viewport }).promise;
+    const out = makeCanvas(W, H);
+    const ctx = out.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(inner, Math.round((W - inner.width) / 2), Math.round((H - inner.height) / 2));
+    return out;
+  }
+
+  /** Вызывается из цикла рендера: перерисовывает только изменившиеся страницы. */
+  flush() {
+    this.entries.forEach((e) => {
+      if (e.dirty) this.compose(e);
+    });
+  }
+
+  private compose(e: Entry) {
+    e.dirty = false;
+    const { W, H } = this;
+    const p = PAPERS[this.paper];
+    const ctx = e.canvas.getContext("2d")!;
+    const left = e.n % 2 === 0;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = p.paper;
+    ctx.fillRect(0, 0, W, H);
+
+    if (p.age > 0) {
+      const g = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, H * 0.68);
+      g.addColorStop(0, "rgba(120,80,30,0)");
+      g.addColorStop(1, `rgba(110,70,25,${0.2 * p.age})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      const r = rng(e.n * 97 + 13);
+      for (let i = 0; i < 70 * p.age; i++) {
+        const edge = r() > 0.4;
+        const x = edge ? (r() > 0.5 ? r() * W * 0.07 : W - r() * W * 0.07) : r() * W;
+        const y = r() * H;
+        const rad = 1 + r() * r() * (i < 4 ? 40 : 6);
+        ctx.fillStyle = `rgba(130,85,35,${0.04 + r() * 0.1})`;
+        ctx.beginPath();
+        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (!p.dark && e.n > 0 && e.n <= this.count) {
+      const reverse = this.entries.get(left ? e.n - 1 : e.n + 1)?.reversePrint;
+      if (reverse) {
+        ctx.globalCompositeOperation = "multiply";
+        ctx.globalAlpha = 0.027 + 0.02 * p.age;
+        ctx.drawImage(reverse, 0, 0, W, H);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
+
+    if (e.n === 0 || e.n > this.count) this.endpaper(ctx, e.n === 0);
+    else if (e.raw) {
+      if (p.dark) {
+        if (e.inked?.paper !== this.paper) {
+          const c = makeCanvas(W, H);
+          const x = c.getContext("2d")!;
+          x.drawImage(e.raw, 0, 0);
+          x.globalCompositeOperation = "difference";
+          x.fillStyle = "#fff";
+          x.fillRect(0, 0, W, H);
+          x.globalCompositeOperation = "multiply";
+          x.fillStyle = p.ink;
+          x.fillRect(0, 0, W, H);
+          e.inked = { paper: this.paper, canvas: c };
+        }
+        ctx.globalCompositeOperation = "screen";
+        ctx.drawImage(e.inked.canvas, 0, 0);
+      } else {
+        ctx.globalCompositeOperation = "multiply";
+        ctx.drawImage(e.raw, 0, 0);
+      }
+      ctx.globalCompositeOperation = "source-over";
+    } else {
+      // пока страница печатается — «тени» строк
+      ctx.fillStyle = p.dark ? "rgba(255,255,255,0.05)" : "rgba(70,45,20,0.07)";
+      for (let y = H * 0.1; y < H * 0.9; y += H * 0.032) ctx.fillRect(W * 0.12, y, W * 0.76, H * 0.01);
+    }
+
+    this.drawAnnotations(ctx, e.n, p.dark);
+
+    const gx = left ? W : 0;
+    const dir = left ? -1 : 1;
+    const g = ctx.createLinearGradient(gx, 0, gx + dir * W * 0.14, 0);
+    g.addColorStop(0, "rgba(32,17,6,0.58)");
+    g.addColorStop(0.09, "rgba(42,25,10,0.29)");
+    g.addColorStop(0.34, "rgba(51,29,9,0.12)");
+    g.addColorStop(1, "rgba(30,15,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(left ? W * 0.86 : 0, 0, W * 0.14, H);
+
+    // Светлый торец и тонкая затенённая кромка у свободного края.
+    const rim = ctx.createLinearGradient(W - gx, 0, W - gx - dir * W * 0.025, 0);
+    rim.addColorStop(0, "rgba(255,251,232,0.55)");
+    rim.addColorStop(0.08, "rgba(91,59,28,0.15)");
+    rim.addColorStop(1, "rgba(103,67,32,0)");
+    ctx.fillStyle = rim;
+    ctx.fillRect(left ? 0 : W * 0.975, 0, W * 0.025, H);
+    e.texture.needsUpdate = true;
+  }
+
+  private endpaper(ctx: CanvasRenderingContext2D, first: boolean) {
+    const { W, H } = this;
+    const p = PAPERS[this.paper];
+    this.lining ??= marbledPaper(W, H, hashString(this.meta.title));
+    ctx.save();
+    ctx.globalAlpha = p.dark ? 0.42 : 0.96;
+    ctx.drawImage(this.lining, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+    const w = W * 0.7;
+    const h = H * (first ? 0.59 : 0.36);
+    ctx.translate(W / 2, H * 0.48);
+    ctx.rotate(first ? -0.007 : 0.006);
+    ctx.shadowColor = "rgba(22,10,4,0.55)";
+    ctx.shadowBlur = W * 0.011;
+    ctx.shadowOffsetY = W * 0.006;
+    ctx.fillStyle = p.paper;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.shadowColor = "transparent";
+    const ink = p.dark ? p.ink : "#533626";
+    ctx.fillStyle = ctx.strokeStyle = ink;
+    ctx.globalAlpha = 0.76;
+    for (const inset of [0.018, 0.025]) {
+      const margin = inset * Math.min(W, H);
+      ctx.lineWidth = inset < 0.02 ? W * 0.002 : W * 0.0009;
+      ctx.strokeRect(-w / 2 + margin, -h / 2 + margin, w - margin * 2, h - margin * 2);
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const unit = Math.min(W, H * 0.82);
+    if (first) {
+      ctx.font = `italic ${unit * 0.043}px 'Old Standard TT', serif`;
+      ctx.fillText("Ex libris", 0, -h * 0.333);
+      ctx.fillRect(-w * 0.12, -h * 0.27, w * 0.24, 1.5);
+      ctx.font = `${unit * 0.048}px 'Old Standard TT', serif`;
+      const lines = wrapText(ctx, this.meta.title, w * 0.78, 5);
+      const spacing = Math.min(unit * 0.064, h * 0.35 / lines.length);
+      const center = this.meta.author ? -0.07 * h : 0;
+      lines.forEach((line, i) => ctx.fillText(line, 0, center + (i - (lines.length - 1) / 2) * spacing, w * 0.82));
+      ctx.font = `italic ${unit * 0.033}px 'Old Standard TT', serif`;
+      ctx.fillText(this.meta.author, 0, 0.17 * h, w * 0.82);
+    } else {
+      ctx.font = `italic ${unit * 0.064}px 'Old Standard TT', serif`;
+      ctx.fillText("Конец", 0, -h * 0.105);
+    }
+    ornament(ctx, 0, h * (first ? 0.326 : 0.17), Math.min(h * 0.085, W * 0.068), ink);
+    ctx.restore();
+  }
+
+  private drawAnnotations(ctx: CanvasRenderingContext2D, n: number, dark: boolean) {
+    const { W, H } = this;
+    const list = this.annotations.filter((a) => a.page === n);
+    if (this.draft?.page === n) list.push(this.draft);
+    let note = 0;
+    for (const a of list) {
+      ctx.save();
+      const d = a.data;
+      if (a.type === "highlight") {
+        ctx.globalCompositeOperation = dark ? "screen" : "multiply";
+        ctx.globalAlpha = dark ? 0.32 : 0.62;
+        ctx.fillStyle = a.color;
+        for (const [x, y, w, h] of d.rects ?? []) {
+          // След скошенного фетрового наконечника, с более влажными кромками.
+          const top = y * H, bottom = (y + h) * H;
+          const l = x * W, r = (x + w) * W;
+          const slope = Math.min(4, h * H * 0.09, w * W * 0.1);
+          const tint = ctx.createLinearGradient(0, top, 0, bottom);
+          for (const [pos, alpha] of [[0, "ed"], [0.1, "ff"], [0.22, "d5"], [0.65, "e9"], [0.92, "cb"], [1, "ff"]] as const)
+            tint.addColorStop(pos, a.color + alpha);
+          ctx.fillStyle = tint;
+          ctx.globalAlpha = dark ? 0.34 : 0.72;
+          ctx.beginPath();
+          ctx.moveTo(l, top);
+          ctx.quadraticCurveTo((l + r) / 2, top - 1.4, r + slope, top);
+          ctx.lineTo(r, bottom);
+          ctx.quadraticCurveTo((l + r) / 2, bottom + 2, l - slope, bottom);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      if (a.type === "underline") {
+        ctx.strokeStyle = a.color;
+        ctx.lineWidth = H * 0.0022;
+        ctx.lineCap = "round";
+        for (const [x, y, w, h] of d.rects ?? []) {
+          const baseline = (y + h + 0.0014) * H;
+          ctx.lineWidth = Math.min(H * 0.0022, Math.max(2, h * H * 0.105));
+          ctx.beginPath();
+          ctx.moveTo(x * W, baseline);
+          ctx.bezierCurveTo((x + w * 0.32) * W, baseline + 1.8, (x + w * 0.72) * W, baseline - 1, (x + w) * W, baseline);
+          ctx.stroke();
+        }
+      }
+      if ((a.type === "pen" || a.type === "pencil" || a.type === "highlight") && d.points?.length) {
+        const marker = a.type === "highlight";
+        ctx.strokeStyle = a.color;
+        ctx.lineCap = marker ? "butt" : "round";
+        ctx.lineJoin = "round";
+        const width = (d.width ?? 0.004) * W;
+        const passes = a.type === "pencil" ? 3 : 1;
+        const seed = Math.round(d.points[0][0] * W + d.points[0][1] * H);
+        if (a.type === "pencil") ctx.globalAlpha = 0.4;
+        for (let k = 0; k < passes; k++) {
+          const r = rng(seed + 97 * k);
+          ctx.lineWidth = a.type === "pencil" ? width * 0.55 : width;
+          ctx.beginPath();
+          const pts = d.points;
+          const j = () => (a.type === "pencil" ? (r() - 0.5) * width * 0.8 : 0);
+          ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
+          for (let i = 1; i < pts.length - 1; i++) {
+            const mx = ((pts[i][0] + pts[i + 1][0]) / 2) * W;
+            const my = ((pts[i][1] + pts[i + 1][1]) / 2) * H;
+            ctx.quadraticCurveTo(pts[i][0] * W + j(), pts[i][1] * H + j(), mx, my);
+          }
+          const last = pts[pts.length - 1];
+          ctx.lineTo(last[0] * W + 0.1, last[1] * H);
+          ctx.stroke();
+        }
+      }
+      if (a.type === "note") {
+        note++;
+        const s = W * 0.042;
+        const x = Math.min(W - s - 4, Math.max(4, (d.x ?? 0.5) * W - s / 2));
+        const y = Math.min(H - s - 4, Math.max(4, (d.y ?? 0.5) * H - s / 2));
+        ctx.shadowColor = "rgba(0,0,0,0.35)";
+        ctx.shadowBlur = 10;
+        ctx.shadowOffsetY = 4;
+        ctx.fillStyle = a.color;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + s, y);
+        ctx.lineTo(x + s, y + s * 0.7);
+        ctx.lineTo(x + s * 0.7, y + s);
+        ctx.lineTo(x, y + s);
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.fillStyle = "rgba(0,0,0,0.7)";
+        ctx.font = `bold ${s * 0.56}px 'PT Serif', serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(note), x + s / 2, y + s / 2);
+      }
+      if (a.type === "bookmark") {
+        const x = n % 2 === 0 ? W * 0.07 : W * 0.88;
+        ctx.fillStyle = a.color;
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + W * 0.045, 0);
+        ctx.lineTo(x + W * 0.045, H * 0.075);
+        ctx.lineTo(x + W * 0.0225, H * 0.06);
+        ctx.lineTo(x, H * 0.075);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (this.flash?.page === n) {
+      ctx.save();
+      ctx.globalCompositeOperation = dark ? "screen" : "multiply";
+      ctx.fillStyle = dark ? "#2f6f8f" : "#7fd4ff";
+      for (const [x, y, w, h] of this.flash.rects) ctx.fillRect(x * W - 3, y * H - 2, w * W + 6, h * H + 4);
+      ctx.restore();
+    }
+  }
+
+  cachedWords(n: number) {
+    return this.wordsNow.get(n) ?? [];
+  }
+
+  getWords(n: number): Promise<Word[]> {
+    let p = this.words.get(n);
+    if (!p) {
+      p = this.extract(n).catch(() => [] as Word[]);
+      this.words.set(n, p);
+      void p.then((w) => {
+        this.wordsNow.set(n, w);
+        this.alignWords(n);
+      });
+    }
+    return p;
+  }
+
+  private alignWords(n: number) {
+    const page = this.entries.get(n)?.raw;
+    const words = this.wordsNow.get(n);
+    if (!page || !words || this.aligned.has(n)) return;
+    this.aligned.add(n);
+    alignInk(words, page);
+  }
+
+  private async extract(n: number): Promise<Word[]> {
+    if (n < 1 || n > this.count) return [];
+    const page = await this.doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const { W, H } = this;
+    const scale = Math.min(W / base.width, H / base.height);
+    const vp = page.getViewport({ scale });
+    const ox = Math.round((W - Math.round(vp.width)) / 2);
+    const oy = Math.round((H - Math.round(vp.height)) / 2);
+    const content = await page.getTextContent();
+    const measure = makeCanvas(1, 1).getContext("2d")!;
+    const words: Word[] = [];
+    let line = 0;
+    let lastY: number | null = null;
+    let separated = true;
+    for (const item of content.items) {
+      if (!("str" in item)) continue;
+      if (!item.str.trim()) {
+        separated = true;
+        if (item.hasEOL) lastY = null;
+        continue;
+      }
+      const [a, b, c, d, e, f] = item.transform;
+      const m = vp.transform;
+      const x = m[0] * e + m[2] * f + m[4] + ox;
+      const y = m[1] * e + m[3] * f + m[5] + oy;
+      const style = content.styles[item.fontName];
+      const h = (Math.hypot(c, d) || Math.hypot(a, b)) * scale;
+      if (!h || !item.width) continue;
+      const angle = Math.atan2(m[1] * a + m[3] * b, m[0] * a + m[2] * b);
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      if (lastY === null || Math.abs(y - lastY) > h * 0.45) line++;
+      lastY = item.hasEOL ? null : y;
+      measure.font = '100px "' + item.fontName + '", ' + (style?.fontFamily || "serif");
+      const ascent = Math.min(0.92, Math.max(0.72, style?.ascent || 0.8));
+      const descent = Math.min(0.24, Math.max(0.14, -(style?.descent || -0.2)));
+      const total = measure.measureText(item.str).width || 1;
+      const k = item.width * scale / total;
+      for (const match of item.str.matchAll(/\S+/gu)) {
+        const part = match[0];
+        const start = measure.measureText(item.str.slice(0, match.index)).width;
+        const stop = measure.measureText(item.str.slice(0, match.index + part.length)).width;
+        const advance = (item.dir === "rtl" ? total - stop : start) * k;
+        const length = (stop - start) * k;
+        const depth = (ascent + descent) * h;
+        const wx = x + advance * cos + ascent * h * sin + Math.min(0, length * cos) + Math.min(0, -depth * sin);
+        const wy = y + advance * sin - ascent * h * cos + Math.min(0, length * sin) + Math.min(0, depth * cos);
+        const ww = Math.abs(length * cos) + Math.abs(depth * sin);
+        const wh = Math.abs(length * sin) + Math.abs(depth * cos);
+        const prev = words.at(-1);
+        if (!separated && !match.index && prev?.line === line && cos > 0.99 && Math.abs(wx - (prev.x + prev.w) * W) < h * 0.1) {
+          prev.t += part;
+          prev.w = Math.max(prev.w, (wx + ww) / W - prev.x);
+        } else if (ww > 0 && wh > 0) {
+          words.push({ t: part, x: wx / W, y: wy / H, w: ww / W, h: wh / H, line });
+        }
+      }
+      separated = item.hasEOL || /\s$/.test(item.str);
+    }
+    return words;
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.entries.forEach((e) => e.texture.dispose());
+    this.entries.clear();
+    void this.doc.loadingTask.destroy();
+  }
+}

@@ -1,0 +1,182 @@
+"use client";
+
+import type { PDFDocumentProxy } from "pdfjs-dist";
+
+export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const path = process.env.NEXT_PUBLIC_BOOKWORM_PATH || "";
+  pdfjs.GlobalWorkerOptions.workerSrc = path + "/pdfjs/pdf.worker.min.mjs";
+  return pdfjs.getDocument({
+    data,
+    cMapUrl: path + "/pdfjs/cmaps/",
+    cMapPacked: true,
+    standardFontDataUrl: path + "/pdfjs/standard_fonts/",
+    wasmUrl: path + "/pdfjs/wasm/",
+  }).promise as unknown as Promise<PDFDocumentProxy>;
+}
+
+export interface Word {
+  t: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  line: number;
+}
+
+export type Rect = [number, number, number, number];
+
+export interface OutlineItem {
+  title: string;
+  page: number;
+  level: number;
+}
+
+export async function readOutline(doc: PDFDocumentProxy) {
+  const out: OutlineItem[] = [];
+  const walk = async (items: Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>, level: number) => {
+    for (const item of items ?? []) {
+      if (out.length > 400) return;
+      try {
+        const dest = typeof item.dest === "string" ? await doc.getDestination(item.dest) : item.dest;
+        if (dest) {
+          const ref = dest[0];
+          const index = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
+          out.push({ title: item.title, page: index + 1, level });
+        }
+      } catch {
+        /* битая ссылка в оглавлении */
+      }
+      if (level < 2) await walk(item.items, level + 1);
+    }
+  };
+  await walk(await doc.getOutline(), 0);
+  return out;
+}
+
+/** Прямоугольники выделения для диапазона слов: по одному на строку. */
+export function rectsForRange(words: Word[], a: number, b: number): Rect[] {
+  const rects: Rect[] = [];
+  let line = -1;
+  for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+    const w = words[i];
+    if (!w) continue;
+    const last = rects[rects.length - 1];
+    if (w.line === line && last && Math.max(w.x - last[0] - last[2], last[0] - w.x - w.w) < 2 * w.h) {
+      const right = Math.max(last[0] + last[2], w.x + w.w);
+      const bottom = Math.max(last[1] + last[3], w.y + w.h);
+      last[0] = Math.min(last[0], w.x);
+      last[1] = Math.min(last[1], w.y);
+      last[2] = right - last[0];
+      last[3] = bottom - last[1];
+    } else {
+      rects.push([w.x, w.y, w.w, w.h]);
+      line = w.line;
+    }
+  }
+  return rects;
+}
+
+export const quoteForRange = (words: Word[], a: number, b: number) =>
+  words
+    .slice(Math.min(a, b), Math.max(a, b) + 1)
+    .map((w) => w.t)
+    .join(" ");
+
+/** Допуск передаётся в координатах страницы из текущей проекции камеры. */
+export function wordAt(words: Word[], x: number, y: number, padX: number, padY: number) {
+  let best: number | null = null;
+  let score = Infinity;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const dx = Math.max(w.x - x, 0, x - w.x - w.w);
+    const dy = Math.max(w.y - y, 0, y - w.y - w.h);
+    const tx = Math.min(padX, w.w * 0.42);
+    const ty = Math.min(padY, w.h * 0.23);
+    if (dx > tx || dy > ty) continue;
+    // Буквы под указателем всегда приоритетнее соседнего слова или строки.
+    const distance = Math.hypot(dx / padX, dy / padY);
+    const center = Math.abs(y - w.y - w.h / 2) / w.h + 0.1 * Math.abs(x - w.x - w.w / 2) / w.w;
+    const d = (distance ? 1 + distance : 0) + center * 0.05;
+    if (d < score) {
+      score = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+export function findRange(words: Word[], query: string): [number, number] | null {
+  const q = query.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!q) return null;
+  let text = "";
+  const starts = words.map((w) => {
+    const at = text.length;
+    text += `${w.t.toLowerCase()} `;
+    return at;
+  });
+  const at = text.indexOf(q);
+  if (at < 0) return null;
+  const end = at + q.length - 1;
+  let a = 0;
+  let b = 0;
+  starts.forEach((s, i) => {
+    if (s <= at) a = i;
+    if (s <= end) b = i;
+  });
+  return [a, b];
+}
+
+/** Восстановление абзацев из строк PDF для режима чтения. */
+export function paragraphs(words: Word[]) {
+  const lines: { from: number; to: number; text: string; x: number; y: number; h: number; right: number }[] = [];
+  let current = -1;
+  for (const [index, w] of words.entries()) {
+    const last = lines[lines.length - 1];
+    if (w.line !== current || !last) {
+      lines.push({ from: index, to: index, text: w.t, x: w.x, y: w.y, h: w.h, right: w.x + w.w });
+      current = w.line;
+    } else {
+      last.to = index;
+      last.text += ` ${w.t}`;
+      last.right = Math.max(last.right, w.x + w.w);
+    }
+  }
+  if (!lines.length) return [];
+  const lefts = lines.map((l) => l.x).sort((a, b) => a - b);
+  const rights = lines.map((l) => l.right).sort((a, b) => a - b);
+  const left = lefts[Math.floor(lefts.length * 0.2)];
+  const right = rights[Math.floor(rights.length * 0.85)];
+  const heights = lines.map((l) => l.h).sort((a, b) => a - b);
+  const median = heights[Math.floor(heights.length / 2)];
+
+  const out: { text: string; heading: boolean; spans: { index: number; start: number; end: number }[] }[] = [];
+  lines.forEach((l, i) => {
+    if (/^\s*[-–—]?\s*\d{1,4}\s*[-–—]?\s*$/.test(l.text) && (l.y > 0.88 || l.y < 0.08)) return;
+    const prev = lines[i - 1];
+    const heading = l.h > median * 1.12;
+    const last = out[out.length - 1];
+    const fresh =
+      !prev ||
+      !last ||
+      last.heading !== heading ||
+      l.y - prev.y > Math.max(prev.h, l.h) * 1.9 ||
+      l.y < prev.y - prev.h ||
+      l.x - left > 0.025 ||
+      prev.right < right - 0.12;
+    if (fresh) out.push({ text: "", heading, spans: [] });
+    const block = out[out.length - 1];
+    const joined = /\p{L}-$/u.test(block.text) && /^\p{Ll}/u.test(l.text);
+    if (joined) {
+      block.text = block.text.slice(0, -1);
+      block.spans.at(-1)!.end--;
+    }
+    for (let index = l.from; index <= l.to; index++) {
+      if (block.text && !(joined && index === l.from)) block.text += " ";
+      const start = block.text.length;
+      block.text += words[index].t;
+      block.spans.push({ index, start, end: block.text.length });
+    }
+  });
+  return out;
+}

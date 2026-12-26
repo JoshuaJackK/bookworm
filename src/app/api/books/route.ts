@@ -1,0 +1,47 @@
+import { and, desc, eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import { books } from "@/db/schema";
+import { fail, ownerFrom, publicBook } from "@/lib/server/owner";
+import { CHUNK_SIZE, MAX_FILE_SIZE } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: Request) {
+  const owner = ownerFrom(req);
+  if (!owner) return fail(401, "Нет кода библиотеки");
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(books)
+    .where(and(eq(books.owner, owner), eq(books.ready, 1)))
+    .orderBy(desc(books.createdAt));
+  return Response.json({ books: rows.map(publicBook) });
+}
+
+export async function POST(req: Request) {
+  const owner = ownerFrom(req);
+  if (!owner) return fail(401, "Нет кода библиотеки");
+  const body = await req.json().catch(() => null);
+  const size = Number(body?.size);
+  const pageCount = Number(body?.pageCount);
+  const title = String(body?.title ?? "").trim().slice(0, 240);
+  if (!title || !Number.isInteger(size) || size <= 0 || !Number.isInteger(pageCount) || pageCount <= 0)
+    return fail(400, "Некорректные данные книги");
+  if (size > MAX_FILE_SIZE) return fail(413, "Файл слишком большой");
+  const color = /^#[0-9a-f]{6}$/i.test(body?.color) ? body.color : "#6e2a2a";
+
+  const db = await getDb();
+  const [book] = await db
+    .insert(books)
+    .values({
+      owner,
+      title,
+      author: String(body?.author ?? "").trim().slice(0, 120),
+      pageCount,
+      size,
+      chunkCount: Math.ceil(size / CHUNK_SIZE),
+      color,
+    })
+    .returning();
+  return Response.json({ book: publicBook(book) });
+}

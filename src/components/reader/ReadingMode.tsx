@@ -1,0 +1,281 @@
+"use client";
+
+import { Type, X } from "lucide-react";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import type { PageStore } from "@/lib/client/pageStore";
+import { findRange, paragraphs, type Word } from "@/lib/client/pdf";
+import { toolTouch } from "@/lib/client/sound";
+import { FONTS, PAPERS, Settings } from "@/lib/client/settings";
+import type { Annotation } from "@/lib/types";
+import { PaperSwatches, TypographyControls } from "./SettingsPanel";
+
+type Block = ReturnType<typeof paragraphs>[number];
+type SelectionPart = { page: number; from: number; to: number };
+
+// Для старых пометок без номера слова используем позицию сохранённого прямоугольника.
+function textRange(a: Annotation, words: Word[]): [number, number] | null {
+  const { quote, wordRange, rects } = a.data;
+  if (wordRange) return wordRange;
+  if (!quote) return null;
+  const rect = rects?.[0];
+  const parts = quote.trim().split(/\s+/);
+  let best = Infinity;
+  let index = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].t !== parts[0] || !parts.every((part, j) => words[i + j]?.t === part)) continue;
+    const d = rect ? Math.hypot(words[i].x - rect[0], words[i].y - rect[1]) : i;
+    if (d < best) { best = d; index = i; }
+  }
+  return index < 0 ? findRange(words, quote) : [index, index + parts.length - 1];
+}
+
+function marked(block: Block, notes: { a: Annotation; range: [number, number] }[]): ReactNode[] {
+  const { text, spans } = block;
+  const ranges = notes.flatMap(({ a, range }) => {
+    const covered = spans.filter(s => s.index >= range[0] && s.index <= range[1]);
+    return covered.length ? [{ at: covered[0].start, end: covered.at(-1)!.end, a }] : [];
+  });
+  const cuts = [...new Set([0, text.length, ...ranges.flatMap(r => [r.at, r.end])])].sort((a, b) => a - b);
+  return cuts.slice(1).map((end, i) => {
+    const start = cuts[i];
+    const active = ranges.filter(r => r.at <= start && r.end >= end);
+    const highlight = active.findLast(r => r.a.type === "highlight");
+    const line = active.findLast(r => r.a.type === "underline");
+    const value = text.slice(start, end);
+    if (!line && !highlight) return value;
+    return (
+      <mark key={start} style={{
+        background: highlight ? highlight.a.color + "77" : "none", color: "inherit", borderRadius: 3,
+        textDecoration: line ? "underline 2px " + line.a.color : undefined, textUnderlineOffset: 4,
+      }}>{value}</mark>
+    );
+  });
+}
+
+// DOM-диапазон может начинаться внутри существующей пометки или идти справа налево.
+function selectedWords(root: HTMLElement, range: Range, store: PageStore) {
+  const result: SelectionPart[] = [];
+  for (const section of root.querySelectorAll<HTMLElement>("[data-page]")) {
+    if (!range.intersectsNode(section)) continue;
+    const page = Number(section.dataset.page);
+    const blocks = paragraphs(store.cachedWords(page));
+    let from: number | undefined, to = 0;
+    for (const el of section.querySelectorAll<HTMLElement>("[data-block]")) {
+      if (!range.intersectsNode(el)) continue;
+      const block = blocks[Number(el.dataset.block)];
+      if (!block) continue;
+      const offset = (node: Node, index: number, fallback: number) => {
+        if (!el.contains(node)) return fallback;
+        const prefix = document.createRange();
+        prefix.selectNodeContents(el);
+        prefix.setEnd(node, index);
+        return prefix.toString().length;
+      };
+      const start = offset(range.startContainer, range.startOffset, 0);
+      const end = offset(range.endContainer, range.endOffset, block.text.length);
+      for (const span of block.spans) {
+        if (span.end <= start || span.start >= end) continue;
+        from ??= span.index;
+        to = span.index;
+      }
+    }
+    if (from !== undefined) result.push({ page, from, to });
+  }
+  return result;
+}
+
+function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Annotation[] }) {
+  const [blocks, setBlocks] = useState<Block[] | null>(null);
+  const [image, setImage] = useState("");
+
+  useEffect(() => {
+    let dead = false;
+    void store.getWords(n).then(async (words) => {
+      const p = paragraphs(words);
+      if (dead) return;
+      setBlocks(p);
+      if (!p.length) {
+        const c = await store.renderRaw(n, 1100, Math.round(1100 * store.aspect));
+        if (!dead) setImage(c.toDataURL("image/jpeg", 0.85));
+      }
+    });
+    return () => {
+      dead = true;
+    };
+  }, [n, store]);
+
+  const words = store.cachedWords(n);
+  const marks = notes.flatMap(a => {
+    const range = textRange(a, words);
+    return range ? [{ a, range }] : [];
+  });
+  return (
+    <section data-page={n} className="min-h-40">
+      {blocks === null && <p className="animate-pulse opacity-30">Перепечатываем страницу…</p>}
+      {blocks?.map((b, i) =>
+        b.heading ? (
+          <h3 data-block={i} key={i} className="mb-4 mt-8 text-center text-[1.3em] font-semibold leading-snug">
+            {marked(b, marks)}
+          </h3>
+        ) : (
+          <p data-block={i} key={i} className="indent-[1.6em]" style={{ hyphens: "auto" }}>
+            {marked(b, marks)}
+          </p>
+        ),
+      )}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {image && <img src={image} alt={`Страница ${n}`} className="w-full rounded mix-blend-multiply" />}
+      {notes
+        .filter((a) => a.type === "note")
+        .map((a) => (
+          <aside key={a.id} className="my-3 border-l-4 pl-3 font-['Caveat'] text-[1.2em] leading-tight" style={{ borderColor: a.color }}>
+            {a.data.text}
+          </aside>
+        ))}
+      <div className="my-6 flex items-center gap-3 text-xs opacity-35">
+        <span className="h-px flex-1 bg-current" />
+        {n}
+        <span className="h-px flex-1 bg-current" />
+      </div>
+    </section>
+  );
+}
+
+export default function ReadingMode({
+  store,
+  start,
+  settings,
+  update,
+  annotations,
+  onClose,
+  onPage,
+  onHighlight,
+}: {
+  store: PageStore;
+  start: number;
+  settings: Settings;
+  update: (p: Partial<Settings>) => void;
+  annotations: Annotation[];
+  onClose: () => void;
+  onPage: (n: number) => void;
+  onHighlight: (page: number, from: number, to: number, color: string) => void;
+}) {
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState(Math.min(store.count, start + 3));
+  const [page, setPage] = useState(start);
+  const [panel, setPanel] = useState(false);
+  const [sel, setSel] = useState<SelectionPart[]>([]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const paper = PAPERS[settings.paper];
+  useEffect(() => onPage(page), [onPage, page]);
+
+  useEffect(() => {
+    const change = () => {
+      const selection = window.getSelection();
+      const root = scroller.current;
+      setSel(root && selection?.rangeCount && !selection.isCollapsed && selection.toString().trim()
+        ? selectedWords(root, selection.getRangeAt(0), store) : []);
+    };
+    document.addEventListener("selectionchange", change);
+    return () => document.removeEventListener("selectionchange", change);
+  }, [store]);
+
+  const scroll = () => {
+    const el = scroller.current!;
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 900) setTo((t) => Math.min(store.count, Math.max(t, from) + (el.querySelector(".animate-pulse") ? 0 : 2)));
+    const line = el.getBoundingClientRect().top + el.clientHeight * 0.3;
+    for (const s of el.querySelectorAll<HTMLElement>("[data-page]")) {
+      const r = s.getBoundingClientRect();
+      if (r.top <= line && r.bottom > line) setPage(Number(s.dataset.page));
+    }
+  };
+
+  const earlier = () => {
+    const el = scroller.current!;
+    const height = el.scrollHeight;
+    const top = el.scrollTop;
+    setFrom((f) => Math.max(1, f - 2));
+    setTimeout(() => (el.scrollTop = top + el.scrollHeight - height), 250);
+  };
+
+  return (
+    <div className="rise absolute inset-0 z-20" style={{ background: paper.paper, color: paper.ink }}>
+      <div
+        ref={scroller}
+        onScroll={scroll}
+        className="h-full overflow-y-auto px-5 pb-32 pt-20"
+        style={{ filter: `brightness(${Math.min(1.08, 0.55 + settings.brightness * 0.45)})` }}
+      >
+        <article
+          lang="ru"
+          className="mx-auto select-text"
+          style={{
+            fontFamily: FONTS[settings.font].css,
+            fontSize: settings.fontSize,
+            lineHeight: settings.lineHeight,
+            maxWidth: `${settings.measure}ch`,
+            textAlign: settings.justify ? "justify" : "left",
+          }}
+        >
+          {from > 1 && (
+            <button className="mx-auto mb-6 block cursor-pointer text-sm underline opacity-60" onClick={earlier}>
+              Показать предыдущие страницы
+            </button>
+          )}
+          {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
+            <PageText key={n} n={n} store={store} notes={annotations.filter((a) => a.page === n)} />
+          ))}
+          {to < store.count ? (
+            <button className="mx-auto block cursor-pointer text-sm underline opacity-60" onClick={() => setTo((t) => Math.min(store.count, t + 3))}>
+              Читать дальше
+            </button>
+          ) : (
+            <p className="text-center text-2xl opacity-50">❦</p>
+          )}
+        </article>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-3">
+        <button className="glass icon-btn pointer-events-auto" onClick={onClose} aria-label="Вернуться к книге" title="Вернуться к книге (T)">
+          <X size={20} />
+        </button>
+        <span className="glass rounded-full px-4 py-2 text-sm text-white">
+          {page} / {store.count}
+        </span>
+        <button className="glass icon-btn pointer-events-auto" data-on={panel} onClick={() => setPanel((v) => !v)} aria-label="Шрифт и цвет">
+          <Type size={19} />
+        </button>
+      </div>
+
+      {panel && (
+        <div className="glass slidein thin-scroll absolute right-3 top-16 max-h-[75%] w-[min(330px,calc(100vw-24px))] overflow-y-auto rounded-3xl p-4 text-[#f1ece2]">
+          <TypographyControls s={settings} update={update} />
+          <div className="mt-4">
+            <PaperSwatches s={settings} update={update} />
+          </div>
+        </div>
+      )}
+
+      {sel.length > 0 && (
+        <div className="glass absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-4 py-2 text-sm text-white">
+          Выделить:
+          {["#f7d648", "#8fd98a", "#ff8fb4", "#8ec5ff"].map((c) => (
+            <button
+              key={c}
+              className="h-7 w-7 cursor-pointer rounded-full"
+              style={{ background: c }}
+              aria-label={`Выделить цветом ${c}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                if (settings.toolSound) toolTouch("highlight", settings.volume);
+                if (settings.haptics && e.pointerType === "touch") navigator.vibrate?.(8);
+                for (const part of sel) onHighlight(part.page, part.from, part.to, c);
+                window.getSelection()?.removeAllRanges();
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

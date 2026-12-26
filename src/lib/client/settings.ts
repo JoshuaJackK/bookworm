@@ -1,0 +1,98 @@
+export const PAPERS = {
+  cream: { name: "Слоновая кость", paper: "#f6edda", ink: "#231c14", dark: false, age: 0.4 },
+  vintage: { name: "Старинная", paper: "#d6b98c", ink: "#2a1d10", dark: false, age: 1 },
+  white: { name: "Белая", paper: "#f7f5f0", ink: "#111111", dark: false, age: 0.08 },
+  sage: { name: "Шалфей", paper: "#d5ddc8", ink: "#1d261c", dark: false, age: 0.2 },
+  rose: { name: "Пудровая", paper: "#efd9d2", ink: "#2c1c1c", dark: false, age: 0.2 },
+  slate: { name: "Графит", paper: "#2b2a28", ink: "#d8cfbd", dark: true, age: 0.15 },
+  night: { name: "Ночь", paper: "#10131a", ink: "#aab4c4", dark: true, age: 0 },
+} as const;
+
+export const LIGHTS = {
+  day: { name: "День у окна", ambient: "#dfe8ff", ambientI: 1.9, key: "#fff6e8", keyI: 1.55, pos: [-2.2, 1.2, 3], spot: 1.35, flicker: 0 },
+  lamp: { name: "Настольная лампа", ambient: "#b7bdc9", ambientI: 1.12, key: "#ffe6c4", keyI: 2.92, pos: [-1.3, 0.9, 2.1], spot: 0.72, flicker: 0 },
+  candle: { name: "Свеча", ambient: "#ada1a0", ambientI: 0.92, key: "#ffbd78", keyI: 3.35, pos: [1.5, 0.5, 1.4], spot: 0.9, flicker: 1 },
+  fire: { name: "У камина", ambient: "#bb9d94", ambientI: 0.98, key: "#ffa568", keyI: 3.4, pos: [2.4, -0.8, 1.6], spot: 1.2, flicker: 0.6 },
+  moon: { name: "Лунная ночь", ambient: "#9aacc8", ambientI: 0.95, key: "#b1cffc", keyI: 2.1, pos: [-2, 1.6, 2.2], spot: 1.1, flicker: 0 },
+} as const;
+
+export const ROOMS = {
+  dark: { name: "Темнота", bg: "#000000" },
+  walnut: { name: "Тёмный орех", bg: "#130d0a" },
+  oak: { name: "Дубовый стол", bg: "#160d07" },
+  felt: { name: "Зелёное сукно", bg: "#07130e" },
+  leather: { name: "Кожаный бювар", bg: "#140807" },
+} as const;
+
+export const FONTS = {
+  literata: { name: "Literata", css: "'Literata', Georgia, serif" },
+  ptserif: { name: "PT Serif", css: "'PT Serif', Georgia, serif" },
+  oldstandard: { name: "Old Standard", css: "'Old Standard TT', 'Times New Roman', serif" },
+  playfair: { name: "Playfair", css: "'Playfair Display', Georgia, serif" },
+  ptsans: { name: "PT Sans", css: "'PT Sans', Arial, sans-serif" },
+  caveat: { name: "Рукописный", css: "'Caveat', cursive" },
+} as const;
+
+export interface Settings {
+  paper: keyof typeof PAPERS;
+  light: keyof typeof LIGHTS;
+  room: keyof typeof ROOMS;
+  brightness: number;
+  warmth: number;
+  followLamp: boolean;
+  tilt: number;
+  sound: boolean;
+  toolSound: boolean;
+  haptics: boolean;
+  ambience: "none" | "rain" | "fire";
+  volume: number;
+  flipSpeed: number;
+  font: keyof typeof FONTS;
+  fontSize: number;
+  lineHeight: number;
+  measure: number;
+  justify: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  paper: "cream",
+  light: "lamp",
+  room: "walnut",
+  brightness: 1,
+  warmth: 0,
+  followLamp: false,
+  tilt: 16,
+  sound: true,
+  toolSound: true,
+  haptics: true,
+  ambience: "none",
+  volume: 0.5,
+  flipSpeed: 1,
+  font: "literata",
+  fontSize: 20,
+  lineHeight: 1.65,
+  measure: 68,
+  justify: true,
+};
+
+const LOCAL = "folio.settings";
+
+export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+  if (raw?.toolSound === undefined) s.toolSound = s.sound;
+  if (!(s.paper in PAPERS)) s.paper = DEFAULT_SETTINGS.paper;
+  if (!(s.light in LIGHTS)) s.light = DEFAULT_SETTINGS.light;
+  if (!(s.room in ROOMS)) s.room = DEFAULT_SETTINGS.room;
+  if (!(s.font in FONTS)) s.font = DEFAULT_SETTINGS.font;
+  return s;
+}
+
+export function localSettings(): Settings {
+  try {
+    return sanitize(JSON.parse(localStorage.getItem(LOCAL) ?? "null"));
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export const saveLocalSettings = (s: Settings) => localStorage.setItem(LOCAL, JSON.stringify(s));

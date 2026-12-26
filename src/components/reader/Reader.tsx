@@ -1,0 +1,577 @@
+"use client";
+
+import {
+  Bookmark,
+  BookOpenText,
+  ChevronLeft,
+  ChevronRight,
+  CornerUpLeft,
+  Lightbulb,
+  List,
+  Maximize,
+  Plus,
+  Redo2,
+  Search,
+  Settings,
+  Undo2,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
+import { ensureFonts } from "@/lib/client/fonts";
+import type { PageStore } from "@/lib/client/pageStore";
+import { quoteForRange, openPdf, OutlineItem, readOutline, Rect, rectsForRange } from "@/lib/client/pdf";
+import { LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
+import { startAmbience } from "@/lib/client/sound";
+import { useSettings } from "@/lib/client/useSettings";
+import type { BookScene, Tool } from "@/lib/three/BookScene";
+import type { Annotation, BookMeta } from "@/lib/types";
+import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
+import ReadingMode from "./ReadingMode";
+import SettingsPanel from "./SettingsPanel";
+import SidePanel, { SideTab } from "./SidePanel";
+import ToolTray from "./ToolTray";
+import { useAnnotations } from "./useAnnotations";
+
+const BOOKMARK_COLORS = ["#b3262f", "#1f6b5a", "#2d4a8a", "#a86a12", "#6d2f7a"];
+
+interface NoteDraft {
+  x: number;
+  y: number;
+  page: number;
+  existing?: Annotation;
+  px?: number;
+  py?: number;
+}
+
+export default function Reader({ id }: { id: string }) {
+  const router = useRouter();
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<BookScene | null>(null);
+  const [settings, update] = useSettings();
+  const [book, setBook] = useState<BookMeta | null>(null);
+  const [store, setStore] = useState<PageStore | null>(null);
+  const [outline, setOutline] = useState<OutlineItem[]>([]);
+  const [load, setLoad] = useState(0);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [page, setPage] = useState(1);
+  const [spread, setSpread] = useState(0);
+  const [single, setSingle] = useState(false);
+  const [ui, setUi] = useState(true);
+  const [side, setSide] = useState<SideTab | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [tool, setTool] = useState<Tool>("hand");
+  const [toolOptions, setToolOptions] = useState(false);
+  const [colors, setColors] = useState<Record<Tool, string>>({
+    hand: "#d9b995",
+    pen: "#1d3a8a",
+    pencil: "#2b2b2b",
+    highlight: "#f7d648",
+    underline: "#c0392b",
+    note: "#f7d648",
+    eraser: "#eceae4",
+  });
+  const [width, setWidth] = useState(0.004);
+  const [note, setNote] = useState<NoteDraft | null>(null);
+  const [returnTo, setReturnTo] = useState<number | null>(null);
+  const [remote, setRemote] = useState<{ page: number; device: string } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const seen = useRef("");
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const notes = useAnnotations(id, setToast);
+  const { create, update: commit, step, snapshot } = notes;
+
+  const settingsRef = useRef<Prefs>(settings);
+  const createRef = useRef(create);
+  const commitRef = useRef(commit);
+  useEffect(() => {
+    settingsRef.current = settings;
+    createRef.current = create;
+    commitRef.current = commit;
+  }, [settings, create, commit]);
+
+  /* ---------- загрузка книги и запуск сцены ---------- */
+  useEffect(() => {
+    let dead = false;
+    let pages: PageStore | null = null;
+    let engine: BookScene | null = null;
+    (async () => {
+      const apply = snapshot();
+      const data = await getBook(id);
+      if (dead) return;
+      setBook(data.book);
+      seen.current = `${data.book.lastPage}|${data.book.lastDevice}`;
+      const [bytes, { PageStore }, { BookScene }] = await Promise.all([
+        downloadBook(data.book, (p) => !dead && setLoad(p * 0.9)),
+        import("@/lib/client/pageStore"),
+        import("@/lib/three/BookScene"),
+        ensureFonts(),
+      ]);
+      const doc = await openPdf(bytes);
+      if (dead || !host.current) return void doc.loadingTask.destroy();
+      pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
+      await pages.init();
+      await pages.getWords(data.book.lastPage);
+      if (dead || !host.current) return;
+      engine = new BookScene(
+        host.current,
+        pages,
+        settingsRef.current,
+        {
+          onSpread: (spread, page, single) => {
+            setSpread(spread);
+            setSingle(single);
+            setPage(page);
+            setNote(null);
+          },
+          onNoteOpen: (a, x, y) => setNote({ x, y, page: a.page, existing: a }),
+          onNotePlace: (p, px, py, x, y) => setNote({ x, y, page: p, px, py }),
+          onCreate: (a) => createRef.current(a),
+          onErase: (aid) => commitRef.current(aid, null),
+          onTapCenter: () => {
+            setUi((v) => !v);
+            setToolOptions(false);
+            setNote(null);
+          },
+        },
+        data.book,
+        data.book.lastPage,
+      );
+      scene.current = engine;
+      apply(data.annotations);
+      setPage(engine.currentPage);
+      setStore(pages);
+      setLoad(1);
+      void readOutline(doc).then((o) => !dead && setOutline(o));
+      void patchBook(id, { lastPage: data.book.lastPage, lastDevice: deviceName() })
+        .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
+        .catch(() => {});
+    })().catch((e) => !dead && setError((e as Error).message));
+    return () => {
+      dead = true;
+      scene.current = null;
+      engine?.dispose();
+      pages?.dispose();
+      clearTimeout(flashTimer.current);
+    };
+  }, [id, snapshot]);
+
+  useEffect(() => scene.current?.setReading(reading), [reading, store]);
+  useEffect(() => scene.current?.applySettings(settings), [settings, store]);
+  useEffect(() => scene.current?.setAnnotations(notes.list), [notes.list, store]);
+  useEffect(() => scene.current?.setTool(tool, colors[tool], width), [tool, colors, width, store]);
+  useEffect(() => {
+    scene.current?.setInsets(ui ? 62 : 8, ui ? 118 : 8);
+  }, [ui, store]);
+
+  useEffect(() => {
+    if (settings.ambience === "none") return;
+    let stop: (() => void) | undefined;
+    const begin = () => {
+      stop ??= startAmbience(settings.ambience as "rain" | "fire", settings.volume);
+    };
+    // браузер разрешает звук только после действия пользователя
+    if (navigator.userActivation?.hasBeenActive) begin();
+    window.addEventListener("pointerdown", begin, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", begin);
+      stop?.();
+    };
+  }, [settings.ambience, settings.volume]);
+
+  /* ---------- синхронизация ---------- */
+  useEffect(() => {
+    if (!store) return;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      const apply = snapshot();
+      try {
+        const data = await getBook(id);
+        apply(data.annotations);
+        const stamp = `${data.book.lastPage}|${data.book.lastDevice}`;
+        if (stamp !== seen.current) {
+          seen.current = stamp;
+          if (data.book.lastDevice !== deviceName()) setRemote({ page: data.book.lastPage, device: data.book.lastDevice });
+        }
+      } catch {
+        /* нет сети — попробуем в следующий раз */
+      }
+    };
+    const timer = setInterval(poll, 5000);
+    window.addEventListener("focus", poll);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", poll);
+    };
+  }, [id, store, snapshot]);
+
+  const lastSaved = useRef<number | null>(null);
+  useEffect(() => {
+    if (!store) return;
+    if (lastSaved.current === null) {
+      lastSaved.current = page;
+      return;
+    }
+    if (lastSaved.current === page) return;
+    const t = setTimeout(() => {
+      lastSaved.current = page;
+      patchBook(id, { lastPage: page, lastDevice: deviceName() })
+        .then((r) => (seen.current = `${r.book.lastPage}|${r.book.lastDevice}`))
+        .catch(() => setToast("Не удалось сохранить место чтения"));
+    }, 900);
+    return () => clearTimeout(t);
+  }, [page, id, store]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  /* ---------- действия ---------- */
+  const jump = useCallback(
+    (target: number, rects?: Rect[]) => {
+      const s = scene.current;
+      if (!s || !store) return;
+      const from = s.currentPage;
+      if (s.spreadOf(target) !== s.spreadOf(from)) setReturnTo(from);
+      s.goTo(target);
+      setPage(target);
+      if (rects?.length) {
+        store.setFlash({ page: target, rects });
+        clearTimeout(flashTimer.current);
+        flashTimer.current = setTimeout(() => store.setFlash(null), 3200);
+      }
+      if (window.innerWidth < 700) setSide(null);
+    },
+    [store],
+  );
+
+  const marksHere = notes.list.filter(
+    (a) => a.type === "bookmark" && (a.page === page || (!single && (a.page === spread * 2 || a.page === spread * 2 + 1))),
+  );
+
+  const toggleBookmark = useCallback(() => {
+    const s = scene.current;
+    if (!s) return;
+    const p = s.currentPage;
+    const existing = notes.ref.current.find((a) => a.type === "bookmark" && a.page === p);
+    if (existing) commit(existing.id, null);
+    else {
+      const n = notes.ref.current.filter((a) => a.type === "bookmark").length;
+      create({ page: p, type: "bookmark", color: BOOKMARK_COLORS[n % BOOKMARK_COLORS.length], data: {} });
+      setToast(`Закладка на стр. ${p}`);
+    }
+  }, [commit, create, notes.ref]);
+
+  const pickTool = useCallback(
+    (t: Tool) => {
+      setToolOptions(t === tool && t !== "hand" && t !== "eraser" ? !toolOptions : false);
+      setTool(t);
+    },
+    [tool, toolOptions],
+  );
+
+  const leave = useCallback(() => {
+    setLeaving(true);
+    setSide(null);
+    setShowSettings(false);
+    if (scene.current) scene.current.close(() => router.push("/"));
+    else router.push("/");
+  }, [router]);
+
+  const zoomCycle = () => scene.current?.zoomBy(1.4);
+
+  const fullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.();
+  };
+
+  const closeReading = useCallback(() => {
+    setReading(false);
+    scene.current?.goTo(page);
+  }, [page]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const s = scene.current;
+      if (!s || ["INPUT", "TEXTAREA"].includes((e.target as HTMLElement).tagName)) return;
+      const k = e.code;
+      if (e.ctrlKey || e.metaKey) {
+        if (k === "KeyZ") step(e.shiftKey);
+        else if (k === "KeyF") setSide("search");
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (k === "Escape") {
+        if (note) {
+          setNote(null);
+        } else if (side || showSettings) {
+          setSide(null);
+          setShowSettings(false);
+        } else if (reading) closeReading();
+        else if (tool !== "hand") setTool("hand");
+        else leave();
+        return;
+      }
+      if (k === "KeyT") return reading ? closeReading() : setReading(true);
+      if (reading) return;
+      if (k === "ArrowRight" || k === "PageDown" || k === "Space") s.next();
+      else if (k === "ArrowLeft" || k === "PageUp") s.prev();
+      else if (k === "Home") jump(1);
+      else if (k === "End") jump(store!.count);
+      else if (k === "KeyH") setTool("highlight");
+      else if (k === "KeyU") setTool("underline");
+      else if (k === "KeyP") setTool("pen");
+      else if (k === "KeyG") setTool("pencil");
+      else if (k === "KeyE") setTool("eraser");
+      else if (k === "KeyN") setTool("note");
+      else if (k === "KeyV") setTool("hand");
+      else if (k === "KeyB") toggleBookmark();
+      else if (k === "KeyR" && returnTo) jump(returnTo);
+      else if (k === "Equal" || k === "NumpadAdd") s.zoomBy(1.3);
+      else if (k === "Minus" || k === "NumpadSubtract") s.zoomBy(1 / 1.3);
+      else if (k === "Digit0") s.zoomBy(0);
+      else if (k === "KeyL") {
+        const all = Object.keys(LIGHTS) as Prefs["light"][];
+        const next = all[(all.indexOf(settingsRef.current.light) + 1) % all.length];
+        update({ light: next });
+        setToast(LIGHTS[next].name);
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update]);
+
+  const saveNote = (text: string, color: string) => {
+    if (!note) return;
+    if (note.existing) commit(note.existing.id, { ...note.existing, color, data: { ...note.existing.data, text } });
+    else create({ page: note.page, type: "note", color, data: { x: note.px, y: note.py, text } });
+    setNote(null);
+  };
+
+  const left = spread * 2;
+  const counter = single
+    ? `${page}`
+    : [left, left + 1].filter((n) => n >= 1 && n <= (store?.count ?? 0)).join("–");
+  const chrome = `transition-all duration-500 ${ui && !leaving ? "opacity-100" : "!pointer-events-none opacity-0 [&_*]:!pointer-events-none"}`;
+
+  return (
+    <main className="fixed inset-0 select-none overflow-hidden bg-black">
+      <div ref={host} className={`absolute inset-0 transition-opacity duration-1000 ${store ? "opacity-100" : "opacity-0"}`} />
+
+      {!store && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
+          {error ? (
+            <>
+              <p className="max-w-md text-red-200">{error}</p>
+              <button className="btn-gold mt-5" onClick={() => router.push("/")}>
+                В библиотеку
+              </button>
+            </>
+          ) : (
+            <>
+              <h1 className="rise font-['Playfair_Display'] text-3xl sm:text-4xl">{book?.title ?? "Достаём книгу с полки…"}</h1>
+              <div className="mt-6 h-px w-56 bg-white/15">
+                <div className="h-full bg-[#d8bc7a] transition-all duration-500" style={{ width: `${Math.max(5, load * 100)}%` }} />
+              </div>
+              <button className="mt-8 cursor-pointer text-sm text-white/40 underline" onClick={() => router.push("/")}>
+                Отмена
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {store && book && (
+        <>
+          <div className={`absolute left-3 top-3 z-20 ${chrome}`}>
+            <div className="glass flex rounded-full p-0.5">
+              <button className="icon-btn" onClick={leave} aria-label="В библиотеку" title="В библиотеку">
+                <ChevronLeft size={22} />
+              </button>
+              <button className="icon-btn" onClick={() => setSide((v) => (v ? null : "toc"))} aria-label="Оглавление и заметки" title="Оглавление, закладки, заметки">
+                <List size={20} />
+              </button>
+              <button className="icon-btn" onClick={() => setSide("search")} aria-label="Поиск" title="Поиск">
+                <Search size={19} />
+              </button>
+            </div>
+          </div>
+
+          <div className={`pointer-events-none absolute inset-x-0 top-3 z-10 hidden justify-center lg:flex ${chrome}`}>
+            <span className="glass max-w-[38vw] truncate rounded-full px-5 py-2.5 font-['PT_Serif'] text-sm">{book.title}</span>
+          </div>
+
+          <div className={`absolute right-3 top-3 z-20 ${chrome}`}>
+            <div className="glass flex rounded-full p-0.5">
+              <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label="Закладка" title="Закладка (B)">
+                <Bookmark size={19} fill={marksHere[0]?.color ?? "none"} />
+              </button>
+              <button className="icon-btn" onClick={() => setReading(true)} aria-label="Режим чтения" title="Режим чтения (T)">
+                <BookOpenText size={19} />
+              </button>
+              <button className="icon-btn !hidden sm:!inline-flex" onClick={fullscreen} aria-label="Во весь экран" title="Во весь экран">
+                <Maximize size={18} />
+              </button>
+              <button className="icon-btn" data-on={showSettings} onClick={() => setShowSettings((v) => !v)} aria-label="Свет и настройки" title="Свет и настройки">
+                {showSettings ? <Lightbulb size={19} /> : <Settings size={19} />}
+              </button>
+            </div>
+          </div>
+
+          <div className={`pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-col items-center gap-1 px-2 [&>*]:pointer-events-auto ${chrome} ${ui ? "" : "translate-y-6"}`}>
+            {returnTo !== null && returnTo !== page && (
+              <button className="glass rise flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => jump(returnTo)}>
+                <CornerUpLeft size={15} /> Вернуться на стр. {returnTo}
+              </button>
+            )}
+            {toolOptions && (
+              <div className="glass rise flex items-center gap-3 rounded-full px-4 py-2">
+                {(tool === "pen" || tool === "pencil" ? INK_COLORS : MARK_COLORS).map((c) => (
+                  <button
+                    key={c}
+                    className={`h-7 w-7 cursor-pointer rounded-full border-2 ${colors[tool] === c ? "border-white" : "border-white/20"}`}
+                    style={{ background: c }}
+                    onClick={() => setColors((v) => ({ ...v, [tool]: c }))}
+                    aria-label="Цвет"
+                  />
+                ))}
+                {(tool === "pen" || tool === "pencil") && (
+                  <input type="range" className="!w-24" min={0.0015} max={0.012} step={0.0005} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label="Толщина" />
+                )}
+              </div>
+            )}
+            <label className="flex w-[min(520px,92vw)] items-center gap-2 text-xs text-white/55">
+              <input
+                type="range"
+                className="opacity-60 hover:opacity-100"
+                min={1}
+                max={store.count}
+                value={scrub ?? page}
+                onChange={(e) => setScrub(Number(e.target.value))}
+                onPointerUp={() => {
+                  if (scrub !== null) jump(scrub);
+                  setScrub(null);
+                }}
+                onKeyUp={() => {
+                  if (scrub !== null) jump(scrub);
+                  setScrub(null);
+                }}
+                aria-label="Страница"
+              />
+              <span className="w-16 flex-none text-right">{scrub ?? Math.round((page / store.count) * 100) + "%"}</span>
+            </label>
+            <div className="glass flex max-w-full items-center rounded-[28px] px-1">
+              <button className="icon-btn" onClick={() => scene.current?.prev()} aria-label="Назад">
+                <ChevronLeft size={20} />
+              </button>
+              <span className="min-w-14 text-center text-sm tabular-nums">{counter}</span>
+              <button className="icon-btn" onClick={() => scene.current?.next()} aria-label="Вперёд">
+                <ChevronRight size={20} />
+              </button>
+              <div className="mx-1">
+                <ToolTray tool={tool} colors={colors} onPick={pickTool} />
+              </div>
+              <button className="icon-btn !hidden sm:!inline-flex" disabled={!notes.history.undo} onClick={() => step(false)} aria-label="Отменить" title="Отменить (Ctrl+Z)">
+                <Undo2 size={18} />
+              </button>
+              <button className="icon-btn !hidden md:!inline-flex" disabled={!notes.history.redo} onClick={() => step(true)} aria-label="Повторить" title="Повторить">
+                <Redo2 size={18} />
+              </button>
+              <button className="icon-btn !hidden sm:!inline-flex" onClick={zoomCycle} aria-label="Приблизить" title="Приблизить (+, 0 — сброс)">
+                <Plus size={19} />
+              </button>
+            </div>
+          </div>
+
+          {reading && (
+            <ReadingMode
+              store={store}
+              start={page}
+              settings={settings}
+              update={update}
+              annotations={notes.list}
+              onClose={closeReading}
+              onPage={setPage}
+              onHighlight={(p, from, to, color) => {
+                const words = store.cachedWords(p);
+                create({ page: p, type: "highlight", color, data: {
+                  wordRange: [from, to], quote: quoteForRange(words, from, to), rects: rectsForRange(words, from, to),
+                } });
+              }}
+            />
+          )}
+
+          {side && (
+            <SidePanel
+              tab={side}
+              onTab={setSide}
+              onClose={() => setSide(null)}
+              store={store}
+              outline={outline}
+              annotations={notes.list}
+              title={book.title}
+              onJump={(p, rects) => {
+                setReading(false);
+                jump(p, rects);
+              }}
+              onUpdate={(a) => commit(a.id, a)}
+              onDelete={(aid) => commit(aid, null)}
+            />
+          )}
+          {showSettings && <SettingsPanel s={settings} update={update} onClose={() => setShowSettings(false)} />}
+        </>
+      )}
+
+      {note && (
+        <NoteEditor
+          key={note.existing?.id ?? `${note.page}-${note.px}-${note.py}`}
+          x={note.x}
+          y={note.y}
+          page={note.page}
+          text={note.existing?.data.text ?? ""}
+          color={note.existing?.color ?? colors.note}
+          quote={note.existing?.data.quote}
+          onSave={saveNote}
+          onClose={() => setNote(null)}
+          onDelete={
+            note.existing
+              ? () => {
+                  commit(note.existing!.id, null);
+                  setNote(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {remote && (
+        <div className="glass rise absolute left-1/2 top-16 z-40 flex w-[min(440px,94vw)] -translate-x-1/2 items-center gap-3 rounded-2xl p-3 text-sm">
+          <span className="flex-1">
+            На устройстве «{remote.device}» вы на стр. {remote.page}
+          </span>
+          <button
+            className="btn-gold !px-4 !py-1.5"
+            onClick={() => {
+              jump(remote.page);
+              setRemote(null);
+            }}
+          >
+            Перейти
+          </button>
+          <button className="cursor-pointer text-white/50" onClick={() => setRemote(null)}>
+            Нет
+          </button>
+        </div>
+      )}
+
+      {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-sm">{toast}</div>}
+    </main>
+  );
+}

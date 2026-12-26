@@ -1,0 +1,53 @@
+.library-room::before,
+.library-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transition: filter 900ms, opacity 700ms;
+}
+
+.library-room::before {
+  background: #110d09 var(--room-image) center 66% / 100% 100% no-repeat;
+  filter: brightness(0.82);
+}
+
+.library-room[data-lit="false"]::before {
+  filter: saturate(0.48) brightness(0.31);
+}
+
+.library-room::after {
+  background:
+    linear-gradient(#070504b3, transparent 25%, transparent 65%, #080504bb),
+    radial-gradient(ellipse, transparent 28%, #0b06034d 82%, #040301b8);
+}
+
+.library-room[data-dim="true"]::after {
+  background: radial-gradient(ellipse, #07050455 12%, #090704a1 85%),
+    linear-gradient(#090604aa, transparent 38%, #0a0805b3);
+}
+
+@media (max-aspect-ratio: 6/5) {
+  .library-room::before {
+    background-size: cover;
+    background-position: 62% 66%;
+  }
+}
+
+@media (min-aspect-ratio: 23/10) {
+  .library-room::before {
+    background-size: cover;
+    background-position: center 65%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shelf-stage {
+    animation: shelf-arrive 650ms ease-out;
+  }
+  @keyframes shelf-arrive {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}

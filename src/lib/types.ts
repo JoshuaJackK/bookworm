@@ -1,0 +1,49 @@
+export const CHUNK_SIZE = 2 * 1024 * 1024;
+export const MAX_FILE_SIZE = 120 * 1024 * 1024;
+
+export interface BookMeta {
+  id: string;
+  title: string;
+  author: string;
+  pageCount: number;
+  size: number;
+  chunkCount: number;
+  color: string;
+  lastPage: number;
+  lastDevice: string;
+  lastOpenedAt: string | null;
+  createdAt: string;
+}
+
+export type AnnotationType = "highlight" | "underline" | "pen" | "pencil" | "note" | "bookmark";
+
+export const ANNOTATION_TYPES: AnnotationType[] = [
+  "highlight",
+  "underline",
+  "pen",
+  "pencil",
+  "note",
+  "bookmark",
+];
+
+/** Все координаты нормированы к размеру страницы (0..1). */
+export interface AnnotationData {
+  rects?: [number, number, number, number][];
+  points?: [number, number][];
+  width?: number;
+  x?: number;
+  y?: number;
+  text?: string;
+  quote?: string;
+  wordRange?: [number, number];
+  label?: string;
+}
+
+export interface Annotation {
+  id: string;
+  page: number;
+  type: AnnotationType;
+  color: string;
+  data: AnnotationData;
+  createdAt: string;
+}
