@@ -8,7 +8,13 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 
 **[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
-![Bookworm displaying a PDF on a wooden desk under warm lamplight](docs/reader.jpg)
+## [▶ Watch the Bookworm demo · 1 min 41 sec](https://resarytrew.github.io/bookworm/bookworm-demo.mp4)
+
+[![Play the demo showing a page turning in a physics textbook](docs/bookworm-demo.jpg)](https://resarytrew.github.io/bookworm/bookworm-demo.mp4)
+
+Follow a 189-page physics textbook from import to the next reading session. The video uses the Russian interface and Russian captions, with the original page and pen sounds.
+
+[Import and lighting](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=0) · [Page turns and chapters](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=16) · [Highlights and notes](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=29) · [Bookmarks](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=48) · [Export notes](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=69) · [Resume reading](https://resarytrew.github.io/bookworm/bookworm-demo.mp4#t=86)
 
 ## Your first book
 
@@ -16,6 +22,15 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 2. Drag a [supported file](#supported-formats) onto the shelf or select **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
+
+## The classic library
+
+![A physics textbook on the walnut shelf beside the brass lamp](docs/library.jpg)
+
+- Browse the shelf with the arrow keys, scroll wheel or a swipe. Select a spine to bring the book forward, then click its cover or press **Enter** to open it. Switch to **List view** to scan titles and reading progress.
+- Click the lamp or pull its brass chain to switch between warm light and a cool evening scene. On narrow screens, use the lamp button in the toolbar. The browser remembers your choice.
+- Bookworm uses the original cover when available and creates a cloth binding with gold lettering otherwise. Cloud books show their original covers after you open them in the current session.
+- The shelf respects your system’s reduced motion preference and stops rendering when idle.
 
 ## Supported formats
 
@@ -32,6 +47,8 @@ Bookworm now opens EPUB, FB2, TXT and CBZ files alongside PDF. Existing PDFs, bo
 The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up to 12,000 entries and 384 MiB of uncompressed data. Use DRM-free files. For password-protected PDFs, remove the password before importing.
 
 ## Reading and annotation
+
+![Bookworm displaying a PDF on a wooden desk under warm lamplight](docs/reader.jpg)
 
 - **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
@@ -87,10 +104,10 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Run annotation geometry and word selection tests |
+| `npm test` | Check annotation geometry, word selection and translation coverage |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
-| `node tests/formats.mjs` | After building Pages, test import, page turns and reload for all five formats in Chrome |
+| `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
 | `npm run build` | Build the Next.js server edition |
 
 ## Deployment
