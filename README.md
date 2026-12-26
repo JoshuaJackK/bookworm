@@ -13,16 +13,30 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 ## Your first book
 
 1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Russian is the default. Choose **EN** on the shelf or **English** in the reader settings. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
-2. Drop a PDF, EPUB, FB2, TXT or CBZ file onto the shelf or choose **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
+2. Drag a [supported file](#supported-formats) onto the shelf or select **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
+## Supported formats
+
+Bookworm now opens EPUB, FB2, TXT and CBZ files alongside PDF. Existing PDFs, bookmarks and annotations stay in your library. You can open each format directly without converting the file first.
+
+| Format | How it appears in the 3D reader |
+| --- | --- |
+| PDF | Pages retain their original layout, including diagrams, equations and scans. |
+| EPUB | Chapters follow the reading order defined by the publisher. Bookworm typesets the text and places embedded illustrations on separate pages. |
+| FB2 | Bookworm reads the title and author from the file, lays out the text and displays embedded illustrations on separate pages. |
+| TXT | Bookworm paginates plain text and uses the filename as the title. Supported encodings include UTF-8, Windows-1251 and UTF-16 with a byte order mark. |
+| CBZ | Each image becomes a page. Bookworm sorts filenames numerically, so `2.jpg` comes before `10.jpg`. |
+
+The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up to 12,000 entries and 384 MiB of uncompressed data. Use DRM-free files. For password-protected PDFs, remove the password before importing.
+
 ## Reading and annotation
 
-- **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light. The 3D view preserves the original PDF layout. EPUB and FB2 use Bookworm typography with illustrations on separate pages. TXT supports UTF-8, Windows-1251 and UTF-16 with a byte order mark. CBZ images appear in natural filename order. Encrypted ebooks are unsupported.
+- **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom. Tool sounds and page sounds have separate controls.
-- **Navigation.** Search the text, follow the PDF outline when available, and revisit bookmarks and annotations.
+- **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
 
 | Action | Shortcut |
 | --- | --- |
@@ -52,10 +66,11 @@ The cloud shelf is separate from the browser shelf. Import copies missing book I
 | Edition | Storage | Scope |
 | --- | --- | --- |
 | [GitHub Pages](https://resarytrew.github.io/bookworm/) | IndexedDB for books and annotations, local storage for preferences | Current browser profile |
-| GitHub Pages with sync enabled | Encrypted Firestore documents | Devices connected by private code |\n| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
+| GitHub Pages with sync enabled | Encrypted Firestore documents | Devices connected by private code |
+| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
 | Self-hosted server | PostgreSQL via `DATABASE_URL` | Devices linked with the same library code |
 
-By default the hosted reader keeps books in the browser. Cloud storage is opt-in. Keep the original file. Clearing site data, using a temporary profile, or browser storage eviction can remove the local library. The import limit is **120 MB per book**, subject to available browser storage.
+By default the hosted reader keeps books in the browser. Cloud storage is opt-in. Keep the original files. Clearing site data, using a temporary profile, or running out of browser storage can remove local books.
 
 ## Development
 
@@ -90,4 +105,6 @@ For a separate deployment, register a Firebase web app, create a Firestore datab
 
 ## Architecture
 
-[Three.js](https://threejs.org/) renders the [book and desk](src/lib/three/). [PDF.js](https://mozilla.github.io/pdf.js/) supplies page images and text coordinates. The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or the [encrypted cloud library](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
+The [book loader](src/lib/client/books.ts) opens the original file on import and whenever you return to a book. [PDF.js](https://mozilla.github.io/pdf.js/) supplies PDF pages and text coordinates. The [page layout engine](src/lib/client/flow.ts) paginates EPUB, FB2 and TXT content and fits CBZ images to the page. All five formats share the [page store](src/lib/client/pageStore.ts) and [Three.js scene](src/lib/three/).
+
+The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or the [encrypted cloud library](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
