@@ -5,6 +5,11 @@ import type { Tool } from "@/lib/three/BookScene";
 
 export type InkTool = Exclude<Tool, "hand">;
 
+export const TOOL_KEYS: Record<string, Tool | undefined> = {
+  KeyH: "highlight", KeyU: "underline", KeyP: "pen", KeyG: "pencil",
+  KeyE: "eraser", KeyN: "note", KeyV: "hand",
+};
+
 export const TOOL_LABELS: Record<Tool, string> = {
   hand: "Рука (V)",
   pen: "Перо (P)",
@@ -97,7 +102,7 @@ export default function ToolTray({
           title={tr(TOOL_LABELS[t])}
           aria-label={tr(TOOL_LABELS[t])}
           aria-pressed={tool === t}
-          className={`h-14 w-8 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.3,1.6,0.5,1)] sm:w-10 ${
+          className={`h-14 w-8 cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.3,1.6,0.5,1)] sm:w-10 max-[360px]:w-7 ${
             tool === t ? "translate-y-0 drop-shadow-[0_0_8px_rgba(243,217,154,0.45)]" : "translate-y-4 opacity-80 hover:translate-y-2"
           }`}
         >

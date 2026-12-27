@@ -53,6 +53,7 @@ export interface Settings {
   ambience: "none" | "rain" | "fire";
   volume: number;
   flipSpeed: number;
+  reducedMotion?: boolean;
   font: keyof typeof FONTS;
   fontSize: number;
   lineHeight: number;
@@ -101,6 +102,7 @@ function level(value: number, fallback: number) {
 
 export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   const s = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+  if (typeof s.reducedMotion !== "boolean") delete s.reducedMotion;
   if (raw?.toolSound === undefined) s.toolSound = s.sound;
   s.audioEnabled = raw?.audioEnabled !== false;
   s.volume = level(s.volume, DEFAULT_SETTINGS.volume);

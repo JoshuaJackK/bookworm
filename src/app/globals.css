@@ -138,3 +138,8 @@ input[type="range"] {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
+
+[data-reduced-motion="true"] * {
+  animation: none !important;
+  transition: none !important;
+}

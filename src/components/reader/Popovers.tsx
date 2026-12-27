@@ -3,6 +3,16 @@
 import { useLanguage } from "@/lib/client/i18n";
 import { Trash2, X } from "lucide-react";
 import { useState } from "react";
+import type { Annotation } from "@/lib/types";
+
+export interface NoteDraft {
+  x: number;
+  y: number;
+  page: number;
+  existing?: Annotation;
+  px?: number;
+  py?: number;
+}
 
 export const INK_COLORS = ["#1d3a8a", "#8a1c1c", "#1f6b3a", "#2b2b2b", "#7a2e8f"];
 export const MARK_COLORS = ["#f7d648", "#8fd98a", "#ff8fb4", "#8ec5ff", "#ffad5c"];
@@ -57,7 +67,7 @@ export function NoteEditor({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
+          if (e.key === "Escape") { e.preventDefault(); onClose(); }
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && value.trim()) onSave(value.trim(), tint);
         }}
         placeholder={tr("Пишите на полях…")}

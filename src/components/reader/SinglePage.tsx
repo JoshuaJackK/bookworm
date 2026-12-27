@@ -1,12 +1,23 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BookOpen, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useLanguage } from "@/lib/client/i18n";
 import type { PageStore } from "@/lib/client/pageStore";
-import type { Annotation } from "@/lib/types";
+import type { Tool } from "@/lib/three/BookScene";
+import FocusSheet, { type SheetTools } from "./FocusSheet";
+import { TOOL_KEYS } from "./ToolTray";
+import { FullscreenButton, PanelsButton } from "./ViewControls";
 
-function preferences(key: string) {
+interface Position {
+  zoom: number;
+  page: number;
+  top: number;
+  left: number;
+  width?: number;
+}
+
+function preferences(key: string): Position {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? "{}");
     if (Number.isFinite(value.zoom) && value.zoom >= .5 && value.zoom <= 4 &&
@@ -15,86 +26,119 @@ function preferences(key: string) {
   return { zoom: 1, top: 0, left: 0, page: 0 };
 }
 
-export default function SinglePage({ store, bookKey, page, onPage, onClose, marks }: {
-  store: PageStore; bookKey: string; page: number; onPage: (n: number) => void;
-  onClose: () => void; marks: Annotation[];
+export default function SinglePage({ store, bookKey, page, onPage, onClose, tools, toolbar,
+  onTool, onStep, editor, onCancelNote, children }: {
+  store: PageStore;
+  bookKey: string;
+  page: number;
+  onPage: (n: number) => void;
+  onClose: () => void;
+  tools: SheetTools;
+  toolbar: ReactNode;
+  onTool: (tool: Tool) => void;
+  onStep: (redo: boolean) => void;
+  editor: ReactNode;
+  onCancelNote: () => void;
+  children: ReactNode;
 }) {
   const { tr } = useLanguage();
   const key = "bookworm.sheet." + bookKey;
   const [initial] = useState(() => preferences(key));
-  const [zoom, setZoom] = useState<number>(initial.zoom);
-  const [failed, setFailed] = useState(false);
+  const [zoom, setZoom] = useState(initial.zoom);
+  const [visible, setVisible] = useState(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
   const position = useRef(initial);
-  const remember = useRef<() => void>(() => {});
   const adjust = (factor: number) => setZoom(z => factor ? Math.max(.5, Math.min(4, z * factor)) : 1);
   const turn = (direction: number) => onPage(Math.min(store.count, Math.max(1, page + direction)));
+  const toggle = () => setVisible(v => !v);
+  const dismiss = () => editor ? onCancelNote() : onClose();
 
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    viewport.current!.focus();
     return () => el.close();
   }, []);
-  useEffect(() => {
-    let stopped = false;
-    const target = sheet.current!;
-    const el = viewport.current!;
-    target.replaceChildren();
-    store.referencePage(page).then(paint => {
-      if (stopped) return;
-      const canvas = paint();
-      canvas.style.width = "100%";
-      canvas.style.height = "auto";
-      target.replaceChildren(canvas);
-      const saved = position.current;
-      el.scrollTo(saved.page === page ? saved.left : 0, saved.page === page ? saved.top : 0);
-      remember.current();
-      setFailed(false);
-    }).catch(() => { if (!stopped) setFailed(true); });
-    return () => { stopped = true; };
-  }, [store, page, marks]);
+  useLayoutEffect(() => {
+    if (!editor) viewport.current!.focus({ preventScroll: true });
+  }, [editor, visible]);
 
+  // Reserve the page dimensions while rendering. Repainting ink never resets the viewport.
   useLayoutEffect(() => {
     const el = viewport.current!;
     const save = () => {
-      if (!sheet.current?.firstChild) return;
-      position.current = { zoom, page, top: el.scrollTop, left: el.scrollLeft };
+      position.current = { zoom, page, top: el.scrollTop, left: el.scrollLeft, width: el.clientWidth };
       try { localStorage.setItem(key, JSON.stringify(position.current)); } catch { /* Session only */ }
     };
-    remember.current = save;
+    const restore = () => {
+      const saved = position.current;
+      const ratio = (el.clientWidth / (saved.width || el.clientWidth)) * zoom / saved.zoom;
+      if (saved.page !== page) el.scrollTo(0, 0);
+      else {
+        const left = saved.left * ratio + el.clientWidth * (zoom / saved.zoom - 1) / 2;
+        el.scrollTo(left, saved.top * ratio);
+      }
+      save();
+    };
+    restore();
+    const resize = new ResizeObserver(restore);
+    resize.observe(el);
     el.addEventListener("scroll", save);
-    if (page === position.current.page) save();
-    return () => el.removeEventListener("scroll", save);
+    return () => {
+      resize.disconnect();
+      el.removeEventListener("scroll", save);
+    };
   }, [zoom, page, key]);
 
-  return <dialog ref={dialog} aria-label={tr("Одна страница")} onCancel={e => { e.preventDefault(); onClose(); }}
+  return <dialog ref={dialog} aria-label={tr("Одна страница")} onCancel={e => { e.preventDefault(); dismiss(); }}
     onKeyDown={e => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "ArrowLeft") turn(-1);
+      const shortcut = TOOL_KEYS[e.code];
+      if (e.defaultPrevented || editor || e.altKey || (e.target as HTMLElement).closest("input,textarea,select,[contenteditable]")) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.code !== "KeyZ") return;
+        onStep(e.shiftKey);
+      } else if (e.key === "ArrowLeft") turn(-1);
       else if (e.key === "ArrowRight") turn(1);
       else if (e.key === "ArrowUp" || e.key === "ArrowDown") viewport.current!.scrollBy(0, e.key === "ArrowUp" ? -90 : 90);
       else if (e.key === "+" || e.key === "=") adjust(1.25);
       else if (e.key === "-") adjust(.8);
       else if (e.key === "0") adjust(0);
+      else if (e.code === "KeyI" && !e.repeat) toggle();
+      else if (e.code === "KeyD" && !e.repeat) onClose();
+      else if (shortcut) { setVisible(true); onTool(shortcut); }
       else return;
       e.preventDefault();
     }}
-    className="m-auto h-dvh max-h-none w-screen max-w-none bg-[#211d19] text-[#f4ecdc] backdrop:bg-black">
-    <header className="flex h-12 items-center justify-center gap-1 text-sm tabular-nums">
-      <button className="icon-btn" disabled={page === 1} aria-label={tr("Назад")} onClick={() => turn(-1)}><ChevronLeft size={18}/></button>
-      {page} / {store.count}
-      <button className="icon-btn" disabled={page === store.count} aria-label={tr("Вперёд")} onClick={() => turn(1)}><ChevronRight size={18}/></button>
-      <button className="icon-btn" aria-label={tr("Уменьшить")} onClick={() => adjust(.8)}><Minus size={17}/></button>
-      <button className="cursor-pointer" aria-label={tr("Сбросить масштаб")} onClick={() => adjust(0)}>{Math.round(zoom * 100)}%</button>
-      <button className="icon-btn" aria-label={tr("Приблизить")} onClick={() => adjust(1.25)}><Plus size={17}/></button>
-      <button className="icon-btn" aria-label={tr("Закрыть")} title="Esc" onClick={onClose}><X size={18}/></button>
-    </header>
-    <div ref={viewport} tabIndex={0} className="thin-scroll h-[calc(100dvh-3rem)] overflow-auto overscroll-contain outline-none">
-      {failed && <p className="text-center">{tr("Не удалось открыть страницу")}</p>}
-      <div ref={sheet} className="mx-auto shadow-2xl" style={{ width: zoom * 100 + "%" }} />
+    className="m-auto h-dvh max-h-none w-screen max-w-none overflow-hidden bg-[#211d19] text-[#f4ecdc] backdrop:bg-black">
+    <div inert={!!editor} className={`flex h-full flex-col ${visible ? "max-[959px]:pb-16" : ""}`}>
+      {visible && <header className="flex h-12 shrink-0 items-center justify-between px-2 text-sm tabular-nums min-[960px]:h-14 max-sm:px-0 max-sm:[&_.icon-btn]:w-[9vw]">
+        <button className="icon-btn gap-2 sm:w-auto sm:px-3" aria-label={tr("Вернуться к развороту (Esc)")}
+          title={tr("Вернуться к развороту (Esc)")} onClick={onClose}>
+          <BookOpen size={18}/><span className="hidden sm:inline">{tr("Вернуться к книге")}</span>
+        </button>
+        <div className="flex items-center">
+          <button className="icon-btn" disabled={page === 1} aria-label={tr("Назад")} onClick={() => turn(-1)}><ChevronLeft size={18}/></button>
+          <span aria-live="polite" className="whitespace-nowrap">{page} / {store.count}</span>
+          <button className="icon-btn" disabled={page === store.count} aria-label={tr("Вперёд")} onClick={() => turn(1)}><ChevronRight size={18}/></button>
+          <span className="mx-2 hidden h-4 border-l border-white/20 sm:block" />
+          <button className="icon-btn" disabled={zoom <= .5} aria-label={tr("Уменьшить")} onClick={() => adjust(.8)}><Minus size={17}/></button>
+          <button className="min-w-10 cursor-pointer text-[#ebd4a1]" aria-label={tr("Сбросить масштаб")} onClick={() => adjust(0)}>{Math.round(zoom * 100)}%</button>
+          <button className="icon-btn" disabled={zoom >= 4} aria-label={tr("Приблизить")} onClick={() => adjust(1.25)}><Plus size={17}/></button>
+        </div>
+        <div className="flex flex-col items-center max-[959px]:absolute max-[959px]:bottom-1 max-[959px]:left-1/2 max-[959px]:-translate-x-1/2">
+          {toolbar}
+        </div>
+        <div className="flex">
+          <PanelsButton visible onToggle={toggle} />
+          <FullscreenButton />
+        </div>
+      </header>}
+      <div ref={viewport} tabIndex={0} className="thin-scroll min-h-0 flex-1 overflow-auto overscroll-contain outline-none [overflow-anchor:none]">
+        <FocusSheet key={page} store={store} page={page} zoom={zoom} tools={tools} onTap={toggle} onTurn={turn}/>
+      </div>
+      {!visible && <PanelsButton visible={false} onToggle={toggle} />}
     </div>
+    {editor}
+    {children}
   </dialog>;
 }

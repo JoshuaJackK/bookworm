@@ -10,7 +10,6 @@ import {
   Lightbulb,
   LayoutGrid,
   List,
-  Maximize,
   Pin,
   FileText,
   Plus,
@@ -20,7 +19,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
 import { versionOf } from "@/lib/client/conflicts";
 import { createJournal } from "@/lib/client/journal";
@@ -31,13 +30,13 @@ import type { PageStore } from "@/lib/client/pageStore";
 import { loadLinen } from "@/lib/client/binding";
 import { rememberCover } from "@/lib/client/coverArt";
 import { openBook, bookOutline } from "@/lib/client/books";
-import { textAnchor, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
+import { selectionData, OutlineItem, Rect } from "@/lib/client/pdf";
 import { soundLevel, LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
 import { applyMix, startAmbience } from "@/lib/client/sound";
 import { useSettings } from "@/lib/client/useSettings";
 import type { BookScene, Tool } from "@/lib/three/BookScene";
 import type { Annotation, BookMeta } from "@/lib/types";
-import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
+import { INK_COLORS, MARK_COLORS, NoteEditor, type NoteDraft } from "./Popovers";
 import ReadingMode from "./ReadingMode";
 import NoteHistory from "../NoteHistory";
 import SinglePage from "./SinglePage";
@@ -45,19 +44,11 @@ import HeldPage from "./HeldPage";
 import BookMap from "./BookMap";
 import SettingsPanel, { SoundButton } from "./SettingsPanel";
 import SidePanel, { SideTab } from "./SidePanel";
-import ToolTray from "./ToolTray";
+import ToolTray, { TOOL_KEYS } from "./ToolTray";
+import { FullscreenButton, PanelsButton } from "./ViewControls";
 import { useAnnotations } from "./useAnnotations";
 
 const BOOKMARK_COLORS = ["#b3262f", "#1f6b5a", "#2d4a8a", "#a86a12", "#6d2f7a"];
-
-interface NoteDraft {
-  x: number;
-  y: number;
-  page: number;
-  existing?: Annotation;
-  px?: number;
-  py?: number;
-}
 
 export default function Reader({ id }: { id: string }) {
   const { tr } = useLanguage();
@@ -227,9 +218,9 @@ export default function Reader({ id }: { id: string }) {
   }, [id, snapshot, tr]);
 
   useEffect(() => { store?.refreshEndpaper(); }, [store, tr]);
-  useEffect(() => scene.current?.setReading(reading), [reading, store]);
+  useLayoutEffect(() => scene.current?.setReading(reading || sheetOpen), [reading, sheetOpen, store]);
   useEffect(() => scene.current?.applySettings(settings), [settings, store]);
-  useEffect(() => scene.current?.setAnnotations(notes.list), [notes.list, store]);
+  useLayoutEffect(() => scene.current?.setAnnotations(notes.list), [notes.list, store]);
   useEffect(() => scene.current?.setTool(tool, colors[tool], width), [tool, colors, width, store]);
   useEffect(() => {
     scene.current?.setInsets(ui ? 62 : 8, ui ? 118 : 8);
@@ -393,10 +384,19 @@ export default function Reader({ id }: { id: string }) {
 
   const zoomCycle = () => scene.current?.zoomBy(1.4);
 
-  const fullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen?.();
-  };
+  const openFocus = useCallback(() => {
+    setSide(null);
+    setShowSettings(false);
+    setToolOptions(false);
+    setSheetOpen(true);
+  }, []);
+
+  const togglePanels = useCallback(() => {
+    setSide(null);
+    setShowSettings(false);
+    setToolOptions(false);
+    setUi(v => !v);
+  }, []);
 
   const closeReading = useCallback(() => {
     setReading(false);
@@ -422,7 +422,7 @@ export default function Reader({ id }: { id: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = scene.current;
-      if (!s || peek || mapOpen || (e.target as HTMLElement).closest?.("input,textarea,select,[contenteditable],dialog")) return;
+      if (!s || sheetOpen || peek || mapOpen || (e.target as HTMLElement).closest?.("input,textarea,select,[contenteditable],dialog")) return;
       const k = e.code;
       if (k === "KeyM" && !note && !e.ctrlKey && !e.metaKey && !e.altKey) {
         setMapOpen(true);
@@ -455,17 +455,13 @@ export default function Reader({ id }: { id: string }) {
       }
       if (k === "KeyT") return reading ? closeReading() : setReading(true);
       if (reading) return;
-      if (k === "ArrowRight" || k === "PageDown" || k === "Space") s.next();
+      if (!note && !e.altKey && !e.repeat && k === "KeyD") openFocus();
+      else if (!note && !e.altKey && !e.repeat && k === "KeyI") togglePanels();
+      else if (k === "ArrowRight" || k === "PageDown" || k === "Space") s.next();
       else if (k === "ArrowLeft" || k === "PageUp") s.prev();
       else if (k === "Home") jump(1);
       else if (k === "End") jump(store!.count);
-      else if (k === "KeyH") setTool("highlight");
-      else if (k === "KeyU") setTool("underline");
-      else if (k === "KeyP") setTool("pen");
-      else if (k === "KeyG") setTool("pencil");
-      else if (k === "KeyE") setTool("eraser");
-      else if (k === "KeyN") setTool("note");
-      else if (k === "KeyV") setTool("hand");
+      else if (TOOL_KEYS[k]) setTool(TOOL_KEYS[k]);
       else if (k === "KeyB") toggleBookmark();
       else if (k === "KeyR" && returnTo) jump(returnTo);
       else if (k === "Equal" || k === "NumpadAdd") s.zoomBy(1.3);
@@ -481,7 +477,7 @@ export default function Reader({ id }: { id: string }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr, peek, held, pin, page, mapOpen]);
+  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr, peek, held, pin, page, mapOpen, sheetOpen, openFocus, togglePanels]);
 
   const saveNote = (text: string, color: string) => {
     if (!note) return;
@@ -493,6 +489,74 @@ export default function Reader({ id }: { id: string }) {
     } else create({ page: note.page, type: "note", color, data: { x: note.px, y: note.py, text } });
     setNote(null);
   };
+
+  const editor = note && (
+    <NoteEditor
+      key={note.existing?.id ?? `${note.page}-${note.px}-${note.py}`}
+      x={note.x}
+      y={note.y}
+      page={note.page}
+      text={note.existing?.data.text ?? ""}
+      color={note.existing?.color ?? colors.note}
+      quote={note.existing?.data.quote}
+      onSave={saveNote}
+      onClose={() => setNote(null)}
+      onDelete={
+        note.existing
+          ? () => {
+              const original = note.existing!;
+              const current = notes.ref.current.find(a => a.id === original.id);
+              if (!current || current.deletedAt) {
+                setToast(tr("Пометка уже изменилась. Действие отменено."));
+              } else {
+                if (versionOf(current) !== versionOf(original) &&
+                    !window.confirm(tr("Заметка изменилась. Удалить обновлённый текст?") + "\n\n" + current.data.text)) return;
+                commit(current.id, null, current);
+              }
+              setNote(null);
+            }
+          : undefined
+      }
+    />
+  );
+  const messages = (
+    <>
+      {failed && <div role="alert" className="glass absolute bottom-24 left-1/2 z-50 flex w-max max-w-[95%] -translate-x-1/2 items-center gap-3 rounded-xl p-3 text-sm">
+        {tr("Есть несохранённые изменения. Можно выгрузить JSON в заметках.")}
+        <button className="btn-gold" onClick={() => outbox.current?.retry()}>{tr("Повторить запись")}</button>
+      </div>}
+      {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 max-w-[94vw] w-max -translate-x-1/2 rounded-2xl px-4 py-2 text-center text-sm">{toast}</div>}
+    </>
+  );
+  const tools = (
+    <>
+      <div className="mx-1">
+        <ToolTray tool={tool} colors={colors} onPick={pickTool} />
+      </div>
+      <button className="icon-btn !hidden sm:!inline-flex" disabled={!notes.history.undo} onClick={() => step(false)} aria-label={tr("Отменить")} title={tr("Отменить (Ctrl+Z)")}>
+        <Undo2 size={18} />
+      </button>
+      <button className="icon-btn !hidden md:!inline-flex" disabled={!notes.history.redo} onClick={() => step(true)} aria-label={tr("Повторить")} title={tr("Повторить")}>
+        <Redo2 size={18} />
+      </button>
+    </>
+  );
+  const toolPalette = toolOptions && (
+    <div className="glass rise flex items-center gap-3 rounded-full px-4 py-2">
+      {(tool === "pen" || tool === "pencil" ? INK_COLORS : MARK_COLORS).map((c) => (
+        <button
+          key={c}
+          className={`h-7 w-7 cursor-pointer rounded-full border-2 ${colors[tool] === c ? "border-white" : "border-white/20"}`}
+          style={{ background: c }}
+          onClick={() => setColors((v) => ({ ...v, [tool]: c }))}
+          aria-label={tr("Цвет")}
+        />
+      ))}
+      {(tool === "pen" || tool === "pencil") && (
+        <input type="range" className="!w-24" min={0.0015} max={0.012} step={0.0005} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label={tr("Толщина")} />
+      )}
+    </div>
+  );
 
   const left = spread * 2;
   const mapButton = (
@@ -515,7 +579,7 @@ export default function Reader({ id }: { id: string }) {
   const chrome = `transition-all duration-500 ${ui && !leaving ? "opacity-100" : "!pointer-events-none opacity-0 [&_*]:!pointer-events-none"}`;
 
   return (
-    <main className="fixed inset-0 select-none overflow-hidden bg-black">
+    <main data-reduced-motion={!!settings.reducedMotion} className="fixed inset-0 select-none overflow-hidden bg-black">
       <div ref={host} className={`absolute inset-0 transition-opacity duration-1000 ${store ? "opacity-100" : "opacity-0"}`} />
 
       {!store && (
@@ -543,8 +607,8 @@ export default function Reader({ id }: { id: string }) {
 
       {store && book && (
         <>
-          <div className={`absolute left-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(11.11vw-5.5px)]">
+          <div inert={!ui} className={`absolute left-3 top-3 z-20 ${chrome}`}>
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(10vw-4px)]">
               <button className="icon-btn" onClick={leave} aria-label={tr("В библиотеку")} title={tr("В библиотеку")}>
                 <ChevronLeft size={22} />
               </button>
@@ -562,20 +626,18 @@ export default function Reader({ id }: { id: string }) {
             <span className="glass max-w-[38vw] truncate rounded-full px-5 py-2.5 font-['PT_Serif'] text-sm">{book.title}</span>
           </div>
 
-          <div className={`absolute right-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(11.11vw-5.5px)]">
+          <div inert={!ui} className={`absolute right-3 top-3 z-20 ${chrome}`}>
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(10vw-4px)]">
               <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label={tr("Закладка")} title={tr("Закладка (B)")}>
                 <Bookmark size={19} fill={marksHere[0]?.color ?? "none"} />
               </button>
-              <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label={tr("Одна страница")} title={tr("Одна страница")}>
+              <button className="icon-btn" onClick={openFocus} aria-label={tr("Одна страница")} title={tr("Фокус · одна страница (D)")}>
                 <FileText size={19} />
               </button>
               <button className="icon-btn" onClick={() => setReading(true)} aria-label={tr("Режим чтения")} title={tr("Режим чтения (T)")}>
                 <BookOpenText size={19} />
               </button>
-              <button className="icon-btn !hidden sm:!inline-flex" onClick={fullscreen} aria-label={tr("Во весь экран")} title={tr("Во весь экран")}>
-                <Maximize size={18} />
-              </button>
+              <FullscreenButton />
               {!reading && <SoundButton s={settings} update={update} />}
               <button className="icon-btn" data-on={showSettings} onClick={() => setShowSettings((v) => !v)} aria-label={tr("Свет и настройки")} title={tr("Свет и настройки")}>
                 {showSettings ? <Lightbulb size={19} /> : <Settings size={19} />}
@@ -583,28 +645,14 @@ export default function Reader({ id }: { id: string }) {
             </div>
           </div>
 
-          <div className={`pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-col items-center gap-1 px-2 [&>*]:pointer-events-auto ${chrome} ${ui ? "" : "translate-y-6"}`}>
+          {!ui && !reading && <PanelsButton visible={false} onToggle={togglePanels} />}
+          <div inert={!ui} className={`pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-col items-center gap-1 px-2 [&>*]:pointer-events-auto ${chrome} ${ui ? "" : "translate-y-6"}`}>
             {returnTo !== null && returnTo !== page && (
               <button className="glass rise flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => jump(returnTo)}>
                 <CornerUpLeft size={15} /> {tr("Вернуться, где я читал") + " · " + tr("стр.")} {returnTo}
               </button>
             )}
-            {toolOptions && (
-              <div className="glass rise flex items-center gap-3 rounded-full px-4 py-2">
-                {(tool === "pen" || tool === "pencil" ? INK_COLORS : MARK_COLORS).map((c) => (
-                  <button
-                    key={c}
-                    className={`h-7 w-7 cursor-pointer rounded-full border-2 ${colors[tool] === c ? "border-white" : "border-white/20"}`}
-                    style={{ background: c }}
-                    onClick={() => setColors((v) => ({ ...v, [tool]: c }))}
-                    aria-label={tr("Цвет")}
-                  />
-                ))}
-                {(tool === "pen" || tool === "pencil") && (
-                  <input type="range" className="!w-24" min={0.0015} max={0.012} step={0.0005} value={width} onChange={(e) => setWidth(Number(e.target.value))} aria-label={tr("Толщина")} />
-                )}
-              </div>
-            )}
+            {toolPalette}
             <div className="flex w-[min(520px,92vw)] items-center gap-2 text-xs text-white/75">
               {mapButton}
               <input
@@ -625,32 +673,40 @@ export default function Reader({ id }: { id: string }) {
                 aria-label={tr("Страница")}
               />
               <span className="w-16 flex-none text-right">{scrub ?? Math.round((page / store.count) * 100) + "%"}</span>
+              <PanelsButton visible onToggle={togglePanels} />
             </div>
-            <div className="glass flex max-w-full items-center rounded-[28px] px-1">
+            <div className="glass flex max-w-full items-center rounded-[28px] px-1 max-[410px]:[&>.icon-btn]:w-8">
               <button className="icon-btn" onClick={() => scene.current?.prev()} aria-label={tr("Назад")}>
                 <ChevronLeft size={20} />
               </button>
-              <span className="min-w-14 text-center text-sm tabular-nums">{counter}</span>
+              <span className="min-w-14 text-center text-sm tabular-nums max-[410px]:min-w-8 max-[410px]:text-xs">{counter}</span>
               <button className="icon-btn" onClick={() => scene.current?.next()} aria-label={tr("Вперёд")}>
                 <ChevronRight size={20} />
               </button>
-              <div className="mx-1">
-                <ToolTray tool={tool} colors={colors} onPick={pickTool} />
-              </div>
-              <button className="icon-btn !hidden sm:!inline-flex" disabled={!notes.history.undo} onClick={() => step(false)} aria-label={tr("Отменить")} title={tr("Отменить (Ctrl+Z)")}>
-                <Undo2 size={18} />
-              </button>
-              <button className="icon-btn !hidden md:!inline-flex" disabled={!notes.history.redo} onClick={() => step(true)} aria-label={tr("Повторить")} title={tr("Повторить")}>
-                <Redo2 size={18} />
-              </button>
+              {tools}
               <button className="icon-btn !hidden sm:!inline-flex" onClick={zoomCycle} aria-label={tr("Приблизить")} title={tr("Приблизить (+, 0 — сброс)")}>
                 <Plus size={19} />
               </button>
             </div>
           </div>
 
-          {sheetOpen && <SinglePage store={store} bookKey={book.sha256 || id} page={page} marks={notes.list}
-            onPage={setPage} onClose={() => { setSheetOpen(false); scene.current?.goTo(page); }} />}
+          {sheetOpen && (
+            <SinglePage store={store} bookKey={book.sha256 || id} page={page} onPage={setPage}
+              tools={{ tool, color: colors[tool], width, haptics: settings.haptics, marks: notes.list,
+                onCreate: create, onErase: aid => commit(aid, null), onNote: setNote }}
+              toolbar={<>
+                {toolPalette && <div className="absolute bottom-16 z-10 min-[960px]:bottom-auto min-[960px]:top-16">{toolPalette}</div>}
+                <div className="flex items-center">{tools}</div>
+              </>}
+              onTool={pickTool} onStep={step} editor={editor} onCancelNote={() => setNote(null)}
+              onClose={() => {
+                setSheetOpen(false);
+                setToolOptions(false);
+                scene.current?.goTo(page, true);
+              }}>
+              {messages}
+            </SinglePage>
+          )}
           {reading && (
             <ReadingMode
               pinButton={<>{pinButton}{mapButton}</>}
@@ -663,9 +719,7 @@ export default function Reader({ id }: { id: string }) {
               onPage={setPage}
               onHighlight={(p, from, to, color) => {
                 const words = store.cachedWords(p);
-                create({ page: p, type: "highlight", color, data: {
-                  wordRange: [from, to], ...textAnchor(words, from, to), rects: rectsForRange(words, from, to),
-                } });
+                create({ page: p, type: "highlight", color, data: selectionData(words, from, to) });
               }}
             />
           )}
@@ -739,35 +793,7 @@ export default function Reader({ id }: { id: string }) {
       {historyNote && <NoteHistory bookId={id} note={historyNote} onClose={() => setHistoryNote(null)}
         pending={() => !!outbox.current?.pending.has(historyNote.id)}
         onRestored={() => { refreshMarks.current(); setToast(tr("Версия восстановлена.")); }} />}
-      {note && (
-        <NoteEditor
-          key={note.existing?.id ?? `${note.page}-${note.px}-${note.py}`}
-          x={note.x}
-          y={note.y}
-          page={note.page}
-          text={note.existing?.data.text ?? ""}
-          color={note.existing?.color ?? colors.note}
-          quote={note.existing?.data.quote}
-          onSave={saveNote}
-          onClose={() => setNote(null)}
-          onDelete={
-            note.existing
-              ? () => {
-                  const original = note.existing!;
-                  const current = notes.ref.current.find(a => a.id === original.id);
-                  if (!current || current.deletedAt) {
-                    setToast(tr("Пометка уже изменилась. Действие отменено."));
-                  } else {
-                    if (versionOf(current) !== versionOf(original) &&
-                        !window.confirm(tr("Заметка изменилась. Удалить обновлённый текст?") + "\n\n" + current.data.text)) return;
-                    commit(current.id, null, current);
-                  }
-                  setNote(null);
-                }
-              : undefined
-          }
-        />
-      )}
+      {!sheetOpen && editor}
 
       {remote && (
         <div className="glass rise absolute left-1/2 top-16 z-40 flex w-[min(440px,94vw)] -translate-x-1/2 items-center gap-3 rounded-2xl p-3 text-sm">
@@ -789,11 +815,7 @@ export default function Reader({ id }: { id: string }) {
         </div>
       )}
 
-      {failed && <div role="alert" className="glass absolute bottom-24 left-1/2 z-50 flex w-max max-w-[95%] -translate-x-1/2 items-center gap-3 rounded-xl p-3 text-sm">
-        {tr("Есть несохранённые изменения. Можно выгрузить JSON в заметках.")}
-        <button className="btn-gold" onClick={() => outbox.current?.retry()}>{tr("Повторить запись")}</button>
-      </div>}
-      {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 max-w-[94vw] w-max -translate-x-1/2 rounded-2xl px-4 py-2 text-center text-sm">{toast}</div>}
+      {!sheetOpen && messages}
     </main>
   );
 }

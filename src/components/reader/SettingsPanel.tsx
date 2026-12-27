@@ -124,6 +124,9 @@ const KEYS = [
   ["B", "Закладка"],
   ["R", "Вернуться, где были"],
   ["+ − 0", "Масштаб"],
+  ["D", "Фокус · одна страница"],
+  ["I", "Скрыть или показать панели"],
+  ["↑ ↓", "Прокрутка в фокусе"],
   ["T", "Режим чтения"],
   ["L", "Сменить свет"],
 ];
@@ -308,7 +311,10 @@ export default function SettingsPanel({
             <Section icon={Layers} title={tr("Стол")}>
               <Chips value={s.room} options={Object.entries(ROOMS).map(([k, r]) => [k as Settings["room"], tr(r.name)])} onChange={(room) => update({ room })} />
               <Slider label={tr("Наклон книги")} min={0} max={38} step={1} value={s.tilt} show={`${s.tilt}°`} onChange={(tilt) => update({ tilt })} />
-              <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toFixed(1)}`} onChange={(flipSpeed) => update({ flipSpeed })} />
+              <Toggle label={tr("Меньше движения")} on={!!s.reducedMotion} onChange={reducedMotion => update({ reducedMotion })} />
+              {s.reducedMotion
+                ? <p className="text-xs text-white/65">{tr("Мгновенное перелистывание")}</p>
+                : <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toFixed(1)}`} onChange={(flipSpeed) => update({ flipSpeed })} />}
             </Section>
           </>
         ) : tab === "reading" ? (

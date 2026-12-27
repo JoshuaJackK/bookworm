@@ -77,6 +77,14 @@ export function rectsForRange(words: Word[], a: number, b: number): Rect[] {
   return rects;
 }
 
+export function selectionData(words: Word[], a: number, b: number) {
+  return {
+    rects: rectsForRange(words, a, b),
+    ...textAnchor(words, a, b),
+    wordRange: [Math.min(a, b), Math.max(a, b)] as [number, number],
+  };
+}
+
 export function textAnchor(words: Word[], a: number, b: number) {
   const start = Math.min(a, b), end = Math.max(a, b) + 1;
   return {

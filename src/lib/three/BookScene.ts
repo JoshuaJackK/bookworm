@@ -5,12 +5,12 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { contactShadow, coverMaterial, fibreMap, headbands, paperMaterial, silkRibbon } from "./bookMaterials";
 import type { Annotation } from "@/lib/types";
 import type { PageStore } from "@/lib/client/pageStore";
-import { textAnchor, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
+import { selectionData, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
 import { LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 import { candleHolder, deskMaterial, fountainPen } from "./desk";
 import { giltCover, jacket } from "@/lib/client/binding";
 import { cloth, frontCover, makeCanvas, pageEdges } from "@/lib/client/textures";
-import { inkDistance } from "@/lib/client/inkBounds";
+import { inkAt, inkDistance, strokeData } from "@/lib/client/inkBounds";
 import { beginStroke, playFlip, playSettle, playThud, toolTouch } from "@/lib/client/sound";
 
 export type Tool = "hand" | "highlight" | "underline" | "pen" | "pencil" | "eraser" | "note";
@@ -312,8 +312,8 @@ export class BookScene {
 
   /* ---------- публичный API ---------- */
 
-  private reportSpread() {
-    this.events.onSpread(this.spread, this.currentPage, this.single);
+  private reportSpread(page = this.currentPage) {
+    this.events.onSpread(this.spread, page, this.single);
   }
 
   get maxSpread() {
@@ -334,6 +334,7 @@ export class BookScene {
 
   applySettings(s: Settings) {
     this.renderer.shadowMap.needsUpdate = true;
+    if (s.reducedMotion && !this.settings.reducedMotion) this.finishAll();
     if (this.preview && this.settings.paper !== s.paper) this.cancelPreview();
     this.settings = s;
     this.store.setPaper(s.paper);
@@ -370,7 +371,9 @@ export class BookScene {
   setReading(active: boolean) {
     if (active) {
       this.cancelInk();
-      this.cancelPreview();
+      this.finishAll();
+      this.gesture = null;
+      this.pointers.clear();
       cancelAnimationFrame(this.raf);
       this.raf = 0;
     } else if (!this.raf) this.loop();
@@ -418,12 +421,25 @@ export class BookScene {
     this.turn(-1);
   }
 
-  goTo(page: number) {
+  goTo(page: number, instant = false) {
     this.cancelInk();
     page = clamp(Math.round(page), 1, this.store.count);
     const target = this.spreadOf(page);
     this.focusRight = page % 2 === 1;
     this.cancelPreview();
+    if (instant || this.settings.reducedMotion) {
+      this.finishAll();
+      if (target !== this.spread) {
+        if (!instant) playFlip(1);
+        this.spread = target;
+        this.shownLeft = target * 2;
+        this.shownRight = this.shownLeft + 1;
+        this.showPages();
+        this.buildFlags();
+      }
+      this.reportSpread(page);
+      return;
+    }
     const diff = target - this.spread;
     if (!diff) return;
     this.finishAll();
@@ -481,7 +497,14 @@ export class BookScene {
   private turn(dir: 1 | -1) {
     this.cancelInk();
     if (this.open < 0.95) return;
+    if (this.single && (this.currentPage + dir < 1 || this.currentPage + dir > this.store.count)) return;
     if (this.zoomTarget > 1.6) this.panTarget.set(0, dir > 0 ? this.panTarget.y : 0);
+    if (this.settings.reducedMotion) {
+      const target = this.spread + dir;
+      if (this.single) this.goTo(this.currentPage + dir);
+      else if (target >= 0 && target <= this.maxSpread) this.goTo(Math.max(1, target * 2));
+      return;
+    }
     if (this.single) {
       if (dir > 0 && !this.focusRight) {
         this.cancelPreview();
@@ -644,6 +667,7 @@ export class BookScene {
 
   private previewCorner(hit: Hit | null) {
     this.leaveCorner();
+    if (this.settings.reducedMotion) return;
     if (!hit || this.tool !== "hand" || this.sheets.length || this.open !== 1 || this.zoomTarget > 1.05) return;
     const dir = hit.page === this.shownRight ? 1 : -1;
     const grip = hit.y < 0.5 ? 1 : -1;
@@ -888,7 +912,8 @@ export class BookScene {
     if (initial || this.single !== single) {
       this.cancelPreview();
       this.single = single;
-      this.reportSpread();
+      // A hidden scene must not change reading progress on rotation or fullscreen.
+      if (initial || this.raf) this.reportSpread();
     }
   }
 
@@ -899,10 +924,10 @@ export class BookScene {
     this.time += dt;
 
     // открытие обложки
-    if (this.openDelay > 0) this.openDelay -= dt;
+    if (!this.settings.reducedMotion && this.openDelay > 0) this.openDelay -= dt;
     else if (this.open !== this.openTarget) {
       const d = this.openTarget - this.open;
-      this.open += Math.sign(d) * Math.min(Math.abs(d), dt / (this.openTarget ? 1.5 : 0.8));
+      this.open += this.settings.reducedMotion ? d : Math.sign(d) * Math.min(Math.abs(d), dt / (this.openTarget ? 1.5 : 0.8));
       if (!this.thudded && this.openTarget === 1 && this.open > 0.85) {
         playThud();
         this.thudded = true;
@@ -927,7 +952,7 @@ export class BookScene {
 
     const [tl, tr] = this.thickness();
     if (Math.abs(tl - this.thL) > 0.0004) {
-      const k = Math.min(1, dt * 14);
+      const k = this.settings.reducedMotion ? 1 : Math.min(1, dt * 14);
       this.thL += (tl - this.thL) * k;
       this.thR += (tr - this.thR) * k;
       this.rebuildStacks();
@@ -943,12 +968,12 @@ export class BookScene {
   };
 
   private updateCamera(dt: number) {
-    const k = Math.min(1, dt * 7);
+    const k = this.settings.reducedMotion ? 1 : Math.min(1, dt * 7);
     const single = this.single;
     this.zoom += (this.zoomTarget - this.zoom) * k;
     this.pan.lerp(this.panTarget, k);
     const fx = single ? (this.focusRight ? 0.51 : -0.51) : 0;
-    this.focusX += (fx - this.focusX) * Math.min(1, dt * 4.5);
+    this.focusX += (fx - this.focusX) * (this.settings.reducedMotion ? 1 : Math.min(1, dt * 4.5));
     const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const w = this.host.clientWidth || 1;
     const h = this.host.clientHeight || 1;
@@ -991,7 +1016,7 @@ export class BookScene {
 
   private updateLight(dt: number) {
     const l = LIGHTS[this.settings.light];
-    const t = this.time;
+    const t = this.settings.reducedMotion ? 0 : this.time;
     const flick = l.flicker
       ? 1 + l.flicker * (Math.sin(t * 11) * 0.035 + Math.sin(t * 23.7) * 0.025 + Math.sin(t * 5.3) * 0.04)
       : 1;
@@ -1127,13 +1152,8 @@ export class BookScene {
   }
 
   private erase(h: Hit) {
-    let best = this.tolerance(h, this.gesture?.touch ? 6 : 2.5)[0];
-    let found: Annotation | undefined;
-    for (const a of this.annotations) {
-      if (a.page !== h.page || a.type === "bookmark") continue;
-      const distance = inkDistance(a, h.x, h.y, this.PH);
-      if (distance <= best) { best = distance; found = a; }
-    }
+    const tolerance = this.tolerance(h, this.gesture?.touch ? 6 : 2.5)[0];
+    const found = inkAt(this.annotations, h.page, h.x, h.y, this.PH, tolerance);
     if (found && !this.gesture?.erased?.has(found.id)) {
       this.gesture?.erased?.add(found.id);
       this.events.onErase(found.id);
@@ -1171,19 +1191,11 @@ export class BookScene {
   }
 
   private draftStroke(page: number, points: [number, number][]) {
-    if (this.tool === "underline") {
-      const a = points[0], b = points[points.length - 1];
-      const rect: [number, number, number, number] = [
-        Math.min(a[0], b[0]), a[1] - 0.0134, Math.abs(b[0] - a[0]), 0.012,
-      ];
-      return { page, type: "underline" as const, color: this.color, data: { rects: [rect] } };
-    }
-    const marker = this.tool === "highlight";
     return {
       page,
-      type: this.tool as "pen" | "pencil" | "highlight",
+      type: this.tool as "pen" | "pencil" | "highlight" | "underline",
       color: this.color,
-      data: { points, width: marker ? 0.028 : this.width },
+      data: strokeData(this.tool, points, this.width),
     };
   }
 
@@ -1286,6 +1298,12 @@ export class BookScene {
       if (this.zoomTarget > 1.05 && !fromEdge) g.kind = "pan";
       else if (Math.abs(dx) > Math.abs(dy) * 0.6) {
         const dir = dx < 0 ? 1 : -1;
+        if (this.settings.reducedMotion) {
+          if (Math.abs(dx) < 32) return;
+          this.turn(dir);
+          this.gesture = null;
+          return;
+        }
         if (this.single && ((dir > 0 && !this.focusRight) || (dir < 0 && this.focusRight && this.spread > 0))) {
           this.turn(dir);
           this.gesture = null;
@@ -1392,11 +1410,7 @@ export class BookScene {
         page: g.hit.page,
         type: this.tool,
         color: this.color,
-        data: {
-          rects: rectsForRange(g.words, g.anchor, g.end),
-          ...textAnchor(g.words, g.anchor, g.end),
-          wordRange: [Math.min(g.anchor, g.end), Math.max(g.anchor, g.end)],
-        },
+        data: selectionData(g.words, g.anchor, g.end),
       });
     } else if (g.kind === "draw" && g.points && g.hit) {
       this.store.setDraft(null);

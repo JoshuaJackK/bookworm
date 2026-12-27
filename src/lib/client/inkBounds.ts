@@ -1,5 +1,23 @@
 import type { Word } from "./pdf";
-import type { Annotation } from "../types";
+import type { Annotation, AnnotationData } from "../types";
+
+export function inkAt(marks: Annotation[], page: number, x: number, y: number, aspect: number, tolerance: number) {
+  let closest: Annotation | undefined;
+  for (const a of marks) {
+    if (a.page !== page || a.type === "bookmark") continue;
+    const distance = inkDistance(a, x, y, aspect);
+    if (distance <= tolerance) { tolerance = distance; closest = a; }
+  }
+  return closest;
+}
+
+export function strokeData(tool: string, points: [number, number][], width: number): AnnotationData {
+  if (tool === "underline") {
+    const a = points[0], b = points[points.length - 1];
+    return { rects: [[Math.min(a[0], b[0]), a[1] - 0.0134, Math.abs(b[0] - a[0]), 0.012]] };
+  }
+  return { points, width: tool === "highlight" ? 0.028 : width };
+}
 
 /** Расстояние до фактического штриха, в долях ширины листа. */
 export function inkDistance(a: Annotation, x: number, y: number, aspect: number) {

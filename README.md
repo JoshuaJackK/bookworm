@@ -114,6 +114,16 @@ Select the hand tool (**V**) and double-click or double-tap inside a page. Bookw
 
 Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** or pinch to adjust the view manually. Tap the outer edge of the sheet to turn pages.
 
+### Focus mode
+
+Choose **Single page** (Одна страница) or press **D** to read one page at a time with the original layout. Scroll with **↑ / ↓**, turn one page with **← / →**, zoom with **+ / −** and reset the scale with **0**. **Esc** returns to the spread containing the current page. Each book remembers its zoom and scroll position in this browser.
+
+Press **N** and tap the page to write a note. Tap an existing note to edit or delete it. Highlights, underlines, drawings, the eraser and undo history are shared with the 3D book. Press **V** to return to the hand tool.
+
+In either view, use **I** or the eye button to hide and restore the controls. The full-screen button appears in supported browsers. **Settings → Reduce motion** follows your system preference until you change it for the book. It switches the 3D reader to instant page turns and stops the corner lift and flickering light. Audio settings remain shared.
+
+After jumping from a search result, contents entry or internal PDF link, use **Back to where I was reading** or **R**.
+
 ## Back up and restore reading progress
 
 Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and archived Firestore books. An archive retains the file and still uses cloud storage.
@@ -135,8 +145,6 @@ For one open book, use **Contents and notes → Notes** (Оглавление и
 2. Keep the original book separately. **The JSON file is unencrypted**, even for a cloud library. It includes deleted annotations. Store it somewhere private.
 3. Add the book on the destination device. Choose **Load JSON** (Загрузить JSON) under **All annotations** or in the open book. Bookworm checks the SHA-256 digest of the original bytes and the page count. A renamed file works. Only the shelf offers a manual exception when one different file has the same title, author and page count. Review it carefully because highlights can shift.
 4. Review the counts and confirm. Existing marks with conflicting IDs are kept. Repeating an import from the same backup skips marks already present. Deleted entries cannot erase matching live notes. Schema 2 includes a checksum for accidental corruption, stable annotation IDs, timestamps and text around new selections. Older version 1 exports receive structural validation only.
-
-**Single page** (Одна страница) keeps the original layout. Use ↑ and ↓ to scroll, ← and → to turn, + and − to zoom, 0 to reset and Esc to return to the 3D book. Zoom and scroll offsets are local to this browser. Each book remembers reading preferences separately. Audio remains shared. After jumping from a search result, contents entry or internal PDF link, use **Back to where I was reading** or **R**.
 
 Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. On a plain HTTP server without Web Crypto, retries only work while the reader is open.
 

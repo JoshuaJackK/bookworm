@@ -259,10 +259,12 @@ export class PageStore {
     const raw = this.entries.get(n)?.raw ?? await this.renderRaw(n, this.W, this.H);
     const sheet = { n, raw, canvas: makeCanvas(this.W, this.H), dirty: true, inked: null };
     let lastMarks: Annotation[] | undefined;
+    let lastDraft: Annotation | null = null;
     let lastPaper: Settings["paper"] | undefined;
     return () => {
-      if (lastMarks !== this.annotations || lastPaper !== this.paper) {
+      if (lastMarks !== this.annotations || lastPaper !== this.paper || lastDraft !== this.draft) {
         this.compose(sheet);
+        lastDraft = this.draft;
         lastMarks = this.annotations;
         lastPaper = this.paper;
       }

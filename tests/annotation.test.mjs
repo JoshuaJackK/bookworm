@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { wordAt, paragraphs, quoteForRange, rectsForRange } from "../src/lib/client/pdf.ts";
-import { inkDistance, alignInk } from "../src/lib/client/inkBounds.ts";
+import { wordAt, paragraphs, quoteForRange, rectsForRange, selectionData } from "../src/lib/client/pdf.ts";
+import { inkAt, inkDistance, alignInk, strokeData } from "../src/lib/client/inkBounds.ts";
 
 const words = [
   { t: "я", x: 0.15, y: 0.2, w: 0.015, h: 0.02, line: 0 },
@@ -25,9 +25,23 @@ test("пробел и широкие поля при увеличении не �
 });
 
 test("обратное выделение, несколько строк и повторяющиеся слова", () => {
+  assert.deepEqual(selectionData(words, 2, 0), selectionData(words, 0, 2));
+  assert.deepEqual(selectionData(words, 2, 0).wordRange, [0, 2]);
   assert.equal(quoteForRange(words, 2, 0), "я читаю я");
   assert.equal(rectsForRange(words, 2, 0).length, 2);
   assert.deepEqual(paragraphs(words).flatMap(p => p.spans.map(s => [s.index, p.text.slice(s.start, s.end)])), [[0,"я"],[1,"читаю"],[2,"я"]]);
+});
+
+test("shared strokes and hit testing respect the page, mark order and annotation type", () => {
+  const points = [[.6, .2], [.1, .2]];
+  const line = {page: 2, type: "underline", data: strokeData("underline", points, .004)};
+  const pen = {page: 2, type: "pen", data: strokeData("pen", points, .004)};
+  const note = {page: 2, type: "note", data: { x: .3, y: .2 }};
+  const list = [line, pen, note, {...note, page: 3}, {...pen, type: "bookmark"}];
+  assert.equal(inkAt(list, 2, .3, .2, 1.4, .01), note);
+  assert.equal(inkAt(list, 2, .5, .2, 1.4, .01), pen);
+  assert.equal(inkAt([line], 2, .5, .2, 1.4, .01), line);
+  assert.equal(inkAt(list, 1, .3, .2, 1.4, .01), undefined);
 });
 
 test("пробелы на оттиске уточняют ширину слова", () => {

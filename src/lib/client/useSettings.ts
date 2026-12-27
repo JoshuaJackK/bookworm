@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { loadSettings, storeSettings } from "./api";
 import { Settings, localSettings, sanitize, saveLocalSettings } from "./settings";
+
+const motionQuery = "(prefers-reduced-motion: reduce)";
+function subscribeMotion(notify: () => void) {
+  const media = window.matchMedia(motionQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
 
 /** Настройки хранятся локально и синхронизируются с библиотекой на сервере. */
 export function useSettings(id: string) {
@@ -47,6 +54,11 @@ export function useSettings(id: string) {
     });
   }, [key, overrides]);
 
-  const settings = useMemo(() => sanitize({ ...defaults, ...overrides }), [defaults, overrides]);
+  const reducedMotion = useSyncExternalStore(subscribeMotion, () => window.matchMedia(motionQuery).matches, () => false);
+  const settings = useMemo(() => {
+    const result = sanitize({ ...defaults, ...overrides });
+    result.reducedMotion ??= reducedMotion;
+    return result;
+  }, [defaults, overrides, reducedMotion]);
   return [settings, update] as const;
 }
