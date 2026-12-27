@@ -1,7 +1,10 @@
+[![Bookworm opens a physics textbook from the wooden shelf and turns its pages in 3D](docs/bookworm-preview.gif)](https://resarytrew.github.io/bookworm/)
+
 # Bookworm
 
 [![Build and deploy Bookworm](https://github.com/resarytrew/bookworm/actions/workflows/pages.yml/badge.svg)](https://github.com/resarytrew/bookworm/actions/workflows/pages.yml)
 [![Node.js 24](https://img.shields.io/badge/Node.js-24-417e38)](https://nodejs.org/)
+[![License MIT](https://img.shields.io/badge/License-MIT-d8bc7a)](LICENSE)
 [![Open Bookworm](https://img.shields.io/badge/Open_Bookworm-GitHub_Pages-895b34)](https://resarytrew.github.io/bookworm/)
 
 Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book you can open, leaf through, and annotate. The page bends where you pick it up, the stack shifts as you read, and a ribbon marks your place.
@@ -163,3 +166,20 @@ For a separate deployment, register a Firebase web app, create a Firestore datab
 The [book loader](src/lib/client/books.ts) opens the original file on import and whenever you return to a book. [PDF.js](https://mozilla.github.io/pdf.js/) supplies PDF pages and text coordinates. The [page layout engine](src/lib/client/flow.ts) paginates EPUB, FB2 and TXT content and fits CBZ images to the page. All five formats share the [page store](src/lib/client/pageStore.ts) and [Three.js scene](src/lib/three/).
 
 The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or the [encrypted cloud library](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
+
+## License and credits
+
+Bookworm’s original code and documentation are available under the [MIT License](LICENSE). Copyright © 2026 Resarytrew. Third-party software, fonts and books shown in the demo retain their own terms.
+
+| Component | License |
+| --- | --- |
+| [Three.js](https://threejs.org/) · 3D rendering | MIT |
+| [PDF.js](https://mozilla.github.io/pdf.js/) · PDF rendering and text extraction | Apache-2.0, with separate notices for bundled CMaps, fonts and WebAssembly components |
+| Next.js, React, React DOM, fflate, node-postgres | MIT |
+| Firebase JavaScript SDK, Drizzle ORM, PGlite | Apache-2.0 |
+| idb | ISC |
+| Lucide React | ISC, with MIT for icons derived from Feather |
+| dotenv | BSD-2-Clause |
+| Caveat, Literata, Old Standard TT, Playfair Display, PT Sans and PT Serif via Fontsource | SIL Open Font License 1.1 |
+
+See [third-party notices](public/third-party-notices.txt) for package versions, copyright notices and license texts. Run `npm run notices` after updating dependencies to refresh the copy included in both builds.

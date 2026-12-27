@@ -1,5 +1,6 @@
 {
   "name": "bookworm",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "postinstall": "node pdf-assets.mjs",
@@ -9,7 +10,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "notices": "node notices.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.4",
