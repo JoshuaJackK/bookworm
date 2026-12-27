@@ -2,15 +2,17 @@
 
 import { LanguageSwitch } from "../Language";
 import { useLanguage } from "@/lib/client/i18n";
-import { CircleHelp, Play, Settings2, Volume2, VolumeX, X } from "lucide-react";
+import { BookOpen, Headphones, Keyboard, LampDesk, Layers, MousePointer2, Play, Type, type LucideIcon, Volume2, VolumeX, X } from "lucide-react";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { playFlip, playThud, beginStroke, toolTouch } from "@/lib/client/sound";
 import { soundLevel, type SoundChannel, FONTS, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
   return (
-    <section className="mb-5">
-      <h3 className="mb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#c4a362]">{title}</h3>
+    <section className="mb-3 rounded-xl bg-white/5 p-3">
+      <h3 className="mb-3 flex items-center gap-2 font-['PT_Serif'] text-base text-[#ebd4a1]">
+        <Icon aria-hidden size={17} />{title}
+      </h3>
       {children}
     </section>
   );
@@ -45,10 +47,10 @@ function Chips<T extends string>({
 
 function Slider(p: { label: string; value: number; min: number; max: number; step: number; show?: string; onChange: (v: number) => void }) {
   return (
-    <label className="mt-2 block text-[13px] text-white/70">
+    <label className="mt-3 block text-[13px] text-white/85">
       <span className="flex justify-between">
         {p.label}
-        <span className="text-white/40">{p.show ?? p.value}</span>
+        <span className="tabular-nums text-[#ebd4a1]">{p.show ?? p.value}</span>
       </span>
       <input type="range" min={p.min} max={p.max} step={p.step} value={p.value} onChange={(e) => p.onChange(Number(e.target.value))} />
     </label>
@@ -57,9 +59,9 @@ function Slider(p: { label: string; value: number; min: number; max: number; ste
 
 function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button className="mt-2 flex w-full cursor-pointer items-center justify-between py-1 text-[13px] text-white/70" onClick={() => onChange(!on)} role="switch" aria-checked={on}>
+    <button className="mt-2 flex w-full cursor-pointer items-center justify-between gap-2 py-1 text-left text-[13px] text-white/85" onClick={() => onChange(!on)} role="switch" aria-checked={on}>
       {label}
-      <span className={`relative h-5 w-9 rounded-full transition ${on ? "bg-[#c4a362]" : "bg-white/15"}`}>
+      <span className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-[#c4a362]" : "bg-white/15"}`}>
         <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-4.5" : "left-0.5"}`} />
       </span>
     </button>
@@ -86,11 +88,12 @@ export function PaperSwatches({ s, update }: { s: Settings; update: (p: Partial<
       {Object.entries(PAPERS).map(([k, p]) => (
         <button
           key={k}
+          aria-pressed={s.paper === k}
           onClick={() => update({ paper: k as Settings["paper"] })}
-          className="cursor-pointer text-center text-[11px] text-white/60"
+          className="flex cursor-pointer flex-col text-center text-xs text-white/70 aria-pressed:text-[#f3d99a]"
         >
           <span
-            className={`mb-1 flex h-12 items-center justify-center rounded-lg border-2 font-['Old_Standard_TT'] text-lg ${s.paper === k ? "border-[#f3d99a]" : "border-transparent"}`}
+            className={`mb-2 flex h-12 w-full items-center justify-center rounded-lg border-2 font-['Old_Standard_TT'] text-lg ${s.paper === k ? "border-transparent ring-2 ring-[#e8c98d] ring-offset-2 ring-offset-[#302d29]" : "border-transparent"}`}
             style={{ background: p.paper, color: p.ink }}
           >
             {tr("Аа")}
@@ -217,29 +220,31 @@ export function SoundControls({ s, update }: { s: Settings; update: (p: Partial<
   };
   return (
     <>
-      <div className="mb-4 rounded-xl bg-white/5 px-3 pb-3 pt-1">
+      <div className="mb-3 rounded-xl bg-white/5 px-3 pb-3 pt-1">
         <Toggle label={tr("Все звуки")} on={s.audioEnabled} onChange={audioEnabled => update({ audioEnabled })} />
         <Slider label={tr("Общая громкость")} min={0} max={1} step={0.01} value={s.volume}
           show={Math.round(s.volume * 100) + "%"} onChange={volume => update({ volume })} />
       </div>
       <fieldset disabled={!s.audioEnabled} className="min-w-0 disabled:opacity-50">
-        <Toggle label={tr("Звуки книги")} on={s.sound} onChange={sound => update({ sound })} />
-        <fieldset disabled={!s.sound} className="min-w-0 disabled:opacity-50">
-          {channel("flip", tr("Перелистывание"))}
-          {channel("open", tr("Открытие книги"))}
-        </fieldset>
-        <hr className="mt-4 border-white/10" />
-        <Toggle label={tr("Звук инструментов")} on={s.toolSound} onChange={toolSound => update({ toolSound })} />
-        <fieldset disabled={!s.toolSound} className="min-w-0 disabled:opacity-50">
-          {channel("highlight", tr("Выделение"))}
-          {channel("underline", tr("Подчёркивание"))}
-          {channel("pen", tr("Перо"))}
-          {channel("pencil", tr("Карандаш"))}
-          {channel("eraser", tr("Ластик"))}
-          {channel("note", tr("Заметка"))}
-        </fieldset>
-        <hr className="my-4 border-white/10" />
-        <Section title={tr("Фоновые звуки")}>
+        <div className="mb-3 rounded-xl bg-white/5 px-3 pb-3 pt-1">
+          <Toggle label={tr("Звуки книги")} on={s.sound} onChange={sound => update({ sound })} />
+          <fieldset disabled={!s.sound} className="min-w-0 disabled:opacity-50">
+            {channel("flip", tr("Перелистывание"))}
+            {channel("open", tr("Открытие книги"))}
+          </fieldset>
+        </div>
+        <div className="mb-3 rounded-xl bg-white/5 px-3 pb-3 pt-1">
+          <Toggle label={tr("Звук инструментов")} on={s.toolSound} onChange={toolSound => update({ toolSound })} />
+          <fieldset disabled={!s.toolSound} className="min-w-0 disabled:opacity-50">
+            {channel("highlight", tr("Выделение"))}
+            {channel("underline", tr("Подчёркивание"))}
+            {channel("pen", tr("Перо"))}
+            {channel("pencil", tr("Карандаш"))}
+            {channel("eraser", tr("Ластик"))}
+            {channel("note", tr("Заметка"))}
+          </fieldset>
+        </div>
+        <Section icon={Headphones} title={tr("Фоновые звуки")}>
           <Chips value={s.ambience} options={[
             ["none", tr("Тишина")], ["rain", tr("Дождь")], ["fire", tr("Камин")],
           ]} onChange={ambience => update({ ambience })} />
@@ -263,47 +268,55 @@ export default function SettingsPanel({
   onClose: () => void;
 }) {
   const { tr } = useLanguage();
-  const [tab, setTab] = useState<"set" | "audio" | "help">("set");
+  const groups = [
+    ["scene", tr("Свет и стол")],
+    ["reading", tr("Чтение")],
+    ["audio", tr("Звук")],
+    ["help", tr("Справка")],
+  ] as const;
+  const [tab, setTab] = useState<(typeof groups)[number][0]>("scene");
   return (
-    <aside className="glass slidein absolute bottom-3 right-3 top-3 z-30 flex w-[min(340px,calc(100vw-24px))] flex-col rounded-3xl">
-      <div className="flex items-center justify-between px-5 pt-3">
-        <h2 className="text-lg font-bold">{tr("Настройки")}</h2>
+    <aside aria-label={tr("Настройки")} className="glass slidein absolute bottom-3 right-3 top-3 z-30 flex w-[min(340px,calc(100vw-24px))] flex-col rounded-3xl">
+      <div className="flex items-center gap-2 pl-4 pr-2 pt-2">
+        <h2 className="mr-auto font-['PT_Serif'] text-lg">{tr("Настройки")}</h2>
+        <LanguageSwitch compact />
         <button className="icon-btn" onClick={onClose} aria-label={tr("Закрыть")}>
           <X size={20} />
         </button>
       </div>
-      <div className="mx-5 my-2 grid grid-cols-3 rounded-xl bg-white/5 p-1">
-        {(["set", "audio", "help"] as const).map((t) => (
+      <div className="flex flex-wrap items-center justify-between gap-1 px-3 py-3">
+        {groups.map(([key, label]) => (
           <button
-            key={t}
-            onClick={() => setTab(t)}
-            aria-pressed={tab === t}
-            aria-label={t === "set" ? tr("Параметры") : t === "audio" ? tr("Звук и отклик") : tr("Справка")}
-            className={`flex cursor-pointer justify-center rounded-lg py-2 ${tab === t ? "bg-white/15" : ""}`}
+            key={key}
+            onClick={() => setTab(key)}
+            aria-pressed={tab === key}
+            className="cursor-pointer rounded-full px-2 py-1.5 text-[13px] text-white/65 transition-colors hover:bg-white/8 aria-pressed:bg-white/15 aria-pressed:text-white"
           >
-            {t === "set" ? <Settings2 size={18} /> : t === "audio" ? (s.audioEnabled && s.volume ? <Volume2 size={18} /> : <VolumeX size={18} />) : <CircleHelp size={18} />}
+            {label}
           </button>
         ))}
       </div>
-      <div key={tab} className="thin-scroll flex-1 overflow-y-auto px-5 pb-6 pt-2">
-        {tab === "set" ? (
+      <div key={tab} className="thin-scroll flex-1 overflow-y-auto overscroll-contain px-3 pb-1">
+        {tab === "scene" ? (
           <>
-            <Section title={tr("Язык")}><LanguageSwitch /></Section>
-            <Section title={tr("Освещение")}>
+            <Section icon={LampDesk} title={tr("Освещение")}>
               <Chips value={s.light} options={Object.entries(LIGHTS).map(([k, l]) => [k as Settings["light"], tr(l.name)])} onChange={(light) => update({ light })} />
               <Slider label={tr("Яркость")} min={0.35} max={1.6} step={0.05} value={s.brightness} show={`${Math.round(s.brightness * 100)}%`} onChange={(brightness) => update({ brightness })} />
               <Slider label={tr("Теплота")} min={-1} max={1} step={0.05} value={s.warmth} show={s.warmth > 0.02 ? tr("теплее") : s.warmth < -0.02 ? tr("холоднее") : tr("нейтрально")} onChange={(warmth) => update({ warmth })} />
               <Toggle label={tr("Лампа следует за курсором")} on={s.followLamp} onChange={(followLamp) => update({ followLamp })} />
             </Section>
-            <Section title={tr("Бумага")}>
-              <PaperSwatches s={s} update={update} />
-            </Section>
-            <Section title={tr("Стол")}>
+            <Section icon={Layers} title={tr("Стол")}>
               <Chips value={s.room} options={Object.entries(ROOMS).map(([k, r]) => [k as Settings["room"], tr(r.name)])} onChange={(room) => update({ room })} />
               <Slider label={tr("Наклон книги")} min={0} max={38} step={1} value={s.tilt} show={`${s.tilt}°`} onChange={(tilt) => update({ tilt })} />
               <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toFixed(1)}`} onChange={(flipSpeed) => update({ flipSpeed })} />
             </Section>
-            <Section title={tr("Шрифт режима чтения")}>
+          </>
+        ) : tab === "reading" ? (
+          <>
+            <Section icon={BookOpen} title={tr("Бумага")}>
+              <PaperSwatches s={s} update={update} />
+            </Section>
+            <Section icon={Type} title={tr("Шрифт режима чтения")}>
               <TypographyControls s={s} update={update} />
             </Section>
           </>
@@ -311,22 +324,26 @@ export default function SettingsPanel({
           <SoundControls s={s} update={update} />
         ) : (
           <>
-            <ul className="space-y-3">
-              {GESTURES.map(([icon, text]) => (
-                <li key={tr(text)} className="flex items-center gap-3 text-[13px]">
-                  <span className="flex h-9 w-14 flex-none items-center justify-center rounded-md border border-white/25 text-base">{icon}</span>
-                  {tr(text)}
-                </li>
-              ))}
-            </ul>
-            <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
-              {KEYS.map(([k, v]) => (
-                <div key={k} className="contents">
-                  <dt className="text-white/40">{k}</dt>
-                  <dd>{tr(v)}</dd>
-                </div>
-              ))}
-            </dl>
+            <Section icon={MousePointer2} title={tr("Жесты и мышь")}>
+              <ul className="space-y-3">
+                {GESTURES.map(([icon, text]) => (
+                  <li key={tr(text)} className="flex items-center gap-3 text-[13px]">
+                    <span className="flex h-9 w-14 flex-none items-center justify-center rounded-md border border-white/25 text-base">{icon}</span>
+                    {tr(text)}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+            <Section icon={Keyboard} title={tr("Клавиши")}>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13px]">
+                {KEYS.map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-[#ebd4a1]">{k}</dt>
+                    <dd>{tr(v)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
           </>
         )}
       </div>
