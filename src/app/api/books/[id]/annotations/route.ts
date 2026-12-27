@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { resolveWrite } from "@/lib/client/conflicts";
+import { valid } from "@/lib/client/backup";
 import type { Annotation } from "@/lib/types";
 import { annotationHistory, annotations, books } from "@/db/schema";
 import { fail, findBook, isUuid, ownerFrom } from "@/lib/server/owner";
@@ -25,6 +26,23 @@ export async function GET(req: Request, ctx: Ctx) {
   const rows = await db.select({ snapshot: annotationHistory.snapshot }).from(annotationHistory)
     .where(and(eq(annotationHistory.bookId, book.id), eq(annotationHistory.annotationId, aid)));
   return Response.json(rows.map(row => row.snapshot));
+}
+
+// Append a saved revision without overwriting the current annotation.
+export async function POST(req: Request, ctx: Ctx) {
+  const book = await load(req, ctx);
+  if (!book?.ready) return fail(404, "Книга не найдена");
+  const { key, snapshot } = await req.json().catch(() => null) ?? {};
+  if (typeof key !== "string" || !isUuid(key) || !valid(snapshot, book.pageCount) ||
+      JSON.stringify(snapshot).length > 220000) return fail(400, "Некорректная заметка");
+  const db = await getDb();
+  const [parent] = await db.select({ type: annotations.type }).from(annotations)
+    .where(and(eq(annotations.bookId, book.id), eq(annotations.id, snapshot.id)));
+  if (!parent || parent.type !== snapshot.type) return fail(400, "Некорректная заметка");
+  await db.insert(annotationHistory).values({
+    bookId: book.id, annotationId: snapshot.id, id: key, snapshot,
+  }).onConflictDoNothing();
+  return Response.json({ ok: true });
 }
 
 export async function PUT(req: Request, ctx: Ctx) {

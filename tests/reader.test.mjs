@@ -9,6 +9,48 @@ import { regionAt } from "../src/lib/client/smartZoom.ts";
 import { mapBlock } from "../src/lib/client/bookMap.ts";
 import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
 import { dragTurn, gutterX, hinge, pageBow, pageHeight, pageSpan, pageStacks, turnBatches } from "../src/lib/three/pageShape.ts";
+import { adjustScan } from "../src/lib/client/scans.ts";
+import { archiveReader, archiveWriter } from "../src/lib/client/archiveFile.ts";
+
+test("scan settings recolor paper, strengthen faded print and optionally retain the illustration", () => {
+  const input = [220,220,220,255, 128,128,128,255, 217,20,30,255];
+  const apply = options => {
+    const pixels = new Uint8ClampedArray(input);
+    adjustScan(pixels, 3, sanitize(options), "#f6edda");
+    return [...pixels];
+  };
+  assert.deepEqual(apply({}).slice(0, 4), [246,237,218,255]);
+  assert.ok(apply({ scanContrast: 1.8 })[4] < apply({ scanContrast: .8 })[4]);
+  assert.deepEqual(apply({ scanBackground: "#111827" }).slice(0, 4), [17,24,39,255]);
+  assert.deepEqual(apply({}).slice(-4), input.slice(-4));
+  assert.notDeepEqual(apply({ scanColors: false }).slice(-4), input.slice(-4));
+  assert.equal(sanitize({ scanContrast: 10 }).scanContrast, 2);
+  assert.equal(sanitize({ scanBackground: "red" }).scanBackground, "");
+  assert.equal(sanitize({}).scanEnabled, false);
+});
+
+test("a library archive verifies the password, each record, and the end of the file", async () => {
+  const writer = await archiveWriter("bookworm-test");
+  await writer.json({ count: 1 });
+  await writer.append(new Uint8Array([3,7,9]));
+  const file = writer.finish();
+  const open = await archiveReader(file, "bookworm-test");
+  const reader = open();
+  assert.deepEqual(await reader.json(), { count: 1 });
+  assert.throws(reader.finish);
+  assert.deepEqual([...await reader.read()], [3,7,9]);
+  reader.finish();
+  const wrong = await archiveReader(file, "wrong");
+  await assert.rejects(wrong().json());
+  const truncated = (await archiveReader(file.slice(0, -1), "bookworm-test"))();
+  await truncated.json();
+  await assert.rejects(truncated.read());
+  const data = new Uint8Array(await file.arrayBuffer());
+  data[data.length - 1] ^= 1;
+  const corrupt = (await archiveReader(new Blob([data]), "bookworm-test"))();
+  await corrupt.json();
+  await assert.rejects(corrupt.read());
+});
 
 test("the edge contains one leaf for each pair of pages including an odd last page", () => {
   for (const pages of [1, 2, 3, 7, 33, 34, 35, 300, 1025]) {

@@ -81,6 +81,29 @@ export function TypographyControls({ s, update }: { s: Settings; update: (p: Par
   );
 }
 
+export function ScanControls({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
+  const { tr } = useLanguage();
+  return (
+    <div className="mt-3 border-t border-white/10 pt-1">
+      <Toggle label={tr("Улучшить сканы")} on={s.scanEnabled} onChange={scanEnabled => update({ scanEnabled })} />
+      {s.scanEnabled && <>
+        <p className="mt-1 text-xs leading-5 text-white/60">{tr("Для всех страниц этой книги. Исходный файл сохраняется без изменений.")}</p>
+        <div className="mt-3 flex items-center justify-between gap-2 text-[13px]">
+          <label className="flex items-center gap-2">{tr("Фон скана")}
+            <input type="color" className="h-7 w-9 cursor-pointer" value={s.scanBackground || PAPERS[s.paper].paper}
+              onChange={e => update({ scanBackground: e.target.value })} />
+          </label>
+          <button className="cursor-pointer text-[#ebd4a1] underline underline-offset-4 disabled:no-underline" disabled={!s.scanBackground}
+            onClick={() => update({ scanBackground: "" })}>{tr("Цвет бумаги")}</button>
+        </div>
+        <Slider label={tr("Контрастность")} min={.5} max={2} step={.05} value={s.scanContrast}
+          show={Math.round(s.scanContrast * 100) + "%"} onChange={scanContrast => update({ scanContrast })} />
+        <Toggle label={tr("Сохранять цвета иллюстраций")} on={s.scanColors} onChange={scanColors => update({ scanColors })} />
+      </>}
+    </div>
+  );
+}
+
 export function PaperSwatches({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
   const { tr } = useLanguage();
   return (
@@ -89,7 +112,7 @@ export function PaperSwatches({ s, update }: { s: Settings; update: (p: Partial<
         <button
           key={k}
           aria-pressed={s.paper === k}
-          onClick={() => update({ paper: k as Settings["paper"] })}
+          onClick={() => update({ paper: k as Settings["paper"], scanBackground: "" })}
           className="flex cursor-pointer flex-col text-center text-xs text-white/70 aria-pressed:text-[#f3d99a]"
         >
           <span
@@ -321,6 +344,7 @@ export default function SettingsPanel({
           <>
             <Section icon={BookOpen} title={tr("Бумага")}>
               <PaperSwatches s={s} update={update} />
+              <ScanControls s={s} update={update} />
             </Section>
             <Section icon={Type} title={tr("Шрифт режима чтения")}>
               <TypographyControls s={s} update={update} />

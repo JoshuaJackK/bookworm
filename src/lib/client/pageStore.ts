@@ -7,6 +7,7 @@ import type { Annotation } from "@/lib/types";
 import type { Rect, Word } from "./pdf";
 import { alignInk } from "./inkBounds";
 import { PAPERS, Settings } from "./settings";
+import { scanCanvas, type ScanOptions } from "./scans";
 import { pageMask, regionAt } from "./smartZoom";
 import { hashString, makeCanvas, marbledPaper, ornament, rng, wrapText } from "./textures";
 
@@ -64,9 +65,18 @@ export class PageStore {
     this.invalidate(this.count + 1);
   }
 
-  setPaper(paper: Settings["paper"]) {
-    if (paper === this.paper) return;
+  private scan?: ScanOptions;
+  private styleKey = "";
+
+  setPaper(s: Settings) {
+    const { paper, scanContrast, scanBackground, scanColors } = s;
+    const scan = s.scanEnabled ? { scanContrast, scanBackground, scanColors } : undefined;
+    const key = JSON.stringify([paper, scan]);
+    if (this.styleKey === key) return;
+    this.styleKey = key;
+    this.scan = scan;
     this.paper = paper;
+    this.entries.forEach(e => { e.inked = null; });
     this.invalidate();
   }
 
@@ -250,7 +260,7 @@ export class PageStore {
   /** Вызывается из цикла рендера: перерисовывает только изменившиеся страницы. */
   flush() {
     this.entries.forEach((e) => {
-      if (e.dirty) this.compose(e);
+      if (e.dirty && (!this.scan || this.pinned.has(e.n))) this.compose(e);
     });
   }
 
@@ -260,13 +270,14 @@ export class PageStore {
     const sheet = { n, raw, canvas: makeCanvas(this.W, this.H), dirty: true, inked: null };
     let lastMarks: Annotation[] | undefined;
     let lastDraft: Annotation | null = null;
-    let lastPaper: Settings["paper"] | undefined;
+    let lastPaper: string | undefined;
     return () => {
-      if (lastMarks !== this.annotations || lastPaper !== this.paper || lastDraft !== this.draft) {
+      if (lastMarks !== this.annotations || lastPaper !== this.styleKey || lastDraft !== this.draft) {
+        if (lastPaper !== this.styleKey) sheet.inked = null;
         this.compose(sheet);
         lastDraft = this.draft;
         lastMarks = this.annotations;
-        lastPaper = this.paper;
+        lastPaper = this.styleKey;
       }
       return sheet.canvas;
     };
@@ -314,7 +325,10 @@ export class PageStore {
 
     if (e.n === 0 || e.n > this.count) this.endpaper(ctx, e.n === 0);
     else if (e.raw) {
-      if (p.dark) {
+      if (this.scan) {
+        e.inked ??= { paper: this.paper, canvas: scanCanvas(e.raw, this.scan, p.paper) };
+        ctx.drawImage(e.inked.canvas, 0, 0);
+      } else if (p.dark) {
         if (e.inked?.paper !== this.paper) {
           const c = makeCanvas(W, H);
           const x = c.getContext("2d")!;

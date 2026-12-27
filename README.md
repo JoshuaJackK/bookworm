@@ -31,7 +31,7 @@ Follow a 189-page physics textbook from import to the next reading session. The 
 ## Your first book
 
 1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. English is the default. Choose **RU** on the shelf or **Русский** in the reader settings to switch to Russian. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
-2. Drag a [supported file](#supported-formats) onto the shelf or select **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
+2. Drag [supported files](#supported-formats) onto the shelf or select **Choose books** (Выбрать книги). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
@@ -58,11 +58,20 @@ Bookworm now opens EPUB, FB2, TXT and CBZ files alongside PDF. Existing PDFs, bo
 
 The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up to 12,000 entries and 384 MiB of uncompressed data. Use DRM-free files. For password-protected PDFs, remove the password before importing.
 
+### Import several books
+
+Select multiple files with **Choose books** or **+**. You can also drop them together on the library. In browsers that support folder drops, drag a folder onto the shelf to include supported books from its subfolders. Select a shelf first to put the new books there.
+
+Bookworm processes the queue one file at a time and shows progress for the batch and the current file. Identical files count as duplicates even after renaming. A match in the trash returns to the shelf. Two books with the same title but different contents can coexist.
+
+An unreadable file leaves the rest of the queue running. **Stop queue** finishes the current book. **Retry skipped files** retries failed and canceled entries. Keep the tab open until the queue finishes.
+
 ## Reading and annotation
 
 ![Bookworm displaying a PDF on a wooden desk under warm lamplight](docs/reader.jpg)
 
 - **[The 3D book](#turning-pages-in-3d).** Lift a corner, drag a page across the binding or catch it mid-turn. Adjust the book’s tilt and lighting independently.
+- **[Scans](#reading-scans).** Adjust the background and contrast of faded pages while retaining color in illustrations.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color.
 - **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
@@ -91,6 +100,12 @@ Select the hand tool (**V**) and move the pointer near an outer corner to lift i
 Each sheet has two sides. In a 34-page book, all 17 sheets start on the right, with just the inside cover on the left. Turn to pages 2–3 and one sheet rests on the left, leaving 16 on the right. For very thick books, Bookworm limits the total height of the stack while keeping both sides in proportion.
 
 Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The desk stays still as you tilt the book or move the pointer. The lamp follows the pointer by default. Turn off **Follow the pointer** to keep the light in place.
+
+## Reading scans
+
+Open **Settings → Reading → Enhance scans** (Настройки → Чтение → Улучшить сканы). Choose a paper swatch or use **Scan background** for a custom color. **Use paper color** returns to the selected swatch. Start at 120% contrast and raise it for faint print. A dark background switches to light ink.
+
+**Preserve illustration colors** starts on. Bookworm estimates the paper tone and protects colorful regions. Pale artwork and strongly tinted paper can be hard to distinguish. Turn enhancement off to compare the original rendering. The filter applies to all rendered pages in this book, including covers, pages with OCR and image-only pages in text view. It runs before annotations and leaves the source file unchanged. The settings carry over to single-page focus.
 
 ## Note tabs
 
@@ -157,6 +172,18 @@ Select the clock icon beside a note in **Notes**, **All annotations** or **Trash
 - A late edit to a deleted note appears as a draft under **All annotations → Trash → Version history**. Restore it explicitly to put it back on the page.
 - History follows the storage backend. Firestore history uses the existing encrypted revisions. Browser and SQL history start with the first saved change after this update. JSON exports contain current annotations including deleted ones. Earlier revisions and drafts stay in the source library.
 
+### Full library backup
+
+Use **Library backup** (Копия библиотеки) in the shelf toolbar on HTTPS or localhost. This includes every shelf in the current library, even when a filter is active. Back up the browser and cloud libraries separately if you use both.
+
+1. Choose **Back up**, enter a password of at least eight characters twice and select **Download archive**. Keep the resulting `.bookworm` file and the password separately. There is no password recovery.
+2. In the destination library choose **Restore**, select the archive and enter its password. **Verify archive** checks the complete file before any library changes. Review the book and annotation counts and decide whether to apply the saved settings.
+3. Choose **Restore library**. New books recover their original files, shelves, titles, authors, binding colors, progress, bookmarks, drawings, notes, deleted marks and saved history. The settings option restores shared preferences, shelf lighting and new books’ reading and focus settings. Server libraries return archived books to the shelf.
+
+Matching files keep their current metadata, progress and edits. Restore adds missing annotations and history, counts conflicting marks and leaves the current versions in place. If storage or connectivity runs out, completed books remain available. Run restore again to finish. Allow space for the archive and keep the tab open. Each book can have up to 64 MiB of archive metadata, including its annotations and history.
+
+The browser encrypts the archive using Web Crypto with AES-256-GCM and a password-derived key (PBKDF2-HMAC-SHA-256, 600,000 iterations). Library access codes, temporary pins and device credentials stay out of the archive. Finish pending saves before exporting.
+
 ### Portable backups
 
 For one open book, use **Contents and notes → Notes** (Оглавление и заметки → Заметки).
@@ -212,6 +239,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, failed imports, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
+| `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/history.mjs` | Check history and recovery in Chrome after building Pages. Use `firebase emulators:exec --only firestore --project demo-bookworm "node tests/history.mjs"` to include two isolated browsers with local Firestore. |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
 | `npm run build` | Build the Next.js server edition |

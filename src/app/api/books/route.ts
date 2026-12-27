@@ -40,6 +40,14 @@ export async function POST(req: Request) {
       author: String(body?.author ?? "").trim().slice(0, 120),
       shelf: typeof body.shelf === "string" ? body.shelf.trim().slice(0, 60) : "",
       pageCount,
+      ...(Number.isInteger(body.lastPage) && body.lastPage >= 1 && body.lastPage <= pageCount ? {
+        lastPage: body.lastPage,
+        lastDevice: String(body.lastDevice ?? "").slice(0, 60),
+        lastOpenedAt: typeof body.lastOpenedAt === "string" && Number.isFinite(Date.parse(body.lastOpenedAt))
+          ? new Date(body.lastOpenedAt) : null,
+        createdAt: typeof body.createdAt === "string" && Number.isFinite(Date.parse(body.createdAt))
+          ? new Date(body.createdAt) : new Date(),
+      } : {}),
       size,
       chunkCount: Math.ceil(size / CHUNK_SIZE),
       color,

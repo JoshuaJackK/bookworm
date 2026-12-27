@@ -8,7 +8,8 @@ import { findRange, paragraphs, type Word } from "@/lib/client/pdf";
 import { toolTouch } from "@/lib/client/sound";
 import { FONTS, PAPERS, Settings } from "@/lib/client/settings";
 import type { Annotation } from "@/lib/types";
-import { SoundButton, SoundControls, PaperSwatches, TypographyControls } from "./SettingsPanel";
+import { SoundButton, SoundControls, PaperSwatches, ScanControls, TypographyControls } from "./SettingsPanel";
+import { scanCanvas } from "@/lib/client/scans";
 
 type Block = ReturnType<typeof paragraphs>[number];
 type SelectionPart = { page: number; from: number; to: number };
@@ -85,10 +86,17 @@ function selectedWords(root: HTMLElement, range: Range, store: PageStore) {
   return result;
 }
 
-function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Annotation[] }) {
+function PageText({ n, store, notes, settings }: { n: number; store: PageStore; notes: Annotation[]; settings: Settings }) {
   const { tr } = useLanguage();
   const [blocks, setBlocks] = useState<Block[] | null>(null);
-  const [image, setImage] = useState("");
+  const [image, setImage] = useState<HTMLCanvasElement>();
+  const page = useRef<HTMLCanvasElement>(null);
+  const { scanEnabled, scanColors, scanContrast, scanBackground, paper } = settings;
+  useEffect(() => {
+    if (!image || !page.current) return;
+    const source = scanEnabled ? scanCanvas(image, { scanColors, scanContrast, scanBackground }, PAPERS[paper].paper) : image;
+    page.current.getContext("2d")!.drawImage(source, 0, 0);
+  }, [image, scanEnabled, scanColors, scanContrast, scanBackground, paper]);
 
   useEffect(() => {
     let dead = false;
@@ -98,7 +106,7 @@ function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Ann
       setBlocks(p);
       if (!p.length) {
         const c = await store.renderRaw(n, 1100, Math.round(1100 * store.aspect));
-        if (!dead) setImage(c.toDataURL("image/jpeg", 0.85));
+        if (!dead) setImage(c);
       }
     });
     return () => {
@@ -125,8 +133,8 @@ function PageText({ n, store, notes }: { n: number; store: PageStore; notes: Ann
           </p>
         ),
       )}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {image && <img src={image} alt={tr("Страница {0}", n)} className="w-full rounded mix-blend-multiply" />}
+      {image && <canvas ref={page} width={image.width} height={image.height} aria-label={tr("Страница {0}", n)}
+        className={scanEnabled ? "w-full rounded" : "w-full rounded mix-blend-multiply"} />}
       {notes
         .filter((a) => a.type === "note")
         .map((a) => (
@@ -227,7 +235,7 @@ export default function ReadingMode({
             </button>
           )}
           {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
-            <PageText key={n} n={n} store={store} notes={annotations.filter((a) => a.page === n)} />
+            <PageText key={n} n={n} store={store} settings={settings} notes={annotations.filter((a) => a.page === n)} />
           ))}
           {to < store.count ? (
             <button className="mx-auto block cursor-pointer text-sm underline opacity-60" onClick={() => setTo((t) => Math.min(store.count, t + 3))}>
@@ -262,6 +270,7 @@ export default function ReadingMode({
           <TypographyControls s={settings} update={update} />
           <div className="mt-4">
             <PaperSwatches s={settings} update={update} />
+            <ScanControls s={settings} update={update} />
             <details className="mt-4">
               <summary className="cursor-pointer text-sm">{tr("Звук и отклик")}</summary>
               <SoundControls s={settings} update={update} />

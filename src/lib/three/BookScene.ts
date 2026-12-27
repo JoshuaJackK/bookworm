@@ -347,7 +347,7 @@ export class BookScene {
     if (s.reducedMotion && !this.settings.reducedMotion) this.finishAll();
     if (this.preview && this.settings.paper !== s.paper) this.cancelPreview();
     this.settings = s;
-    this.store.setPaper(s.paper);
+    this.store.setPaper(s);
     const paper = PAPERS[s.paper];
     if (this.edgeTex.userData.paper !== s.paper) {
       this.edgeTex.image = pageEdges(paper.dark ? "#4a453d" : paper.paper, false, LEAVES_PER_TILE);

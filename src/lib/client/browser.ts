@@ -59,6 +59,13 @@ export async function annotationHistory(id: string, aid: string) {
   return (await library()).getAll("history", IDBKeyRange.bound([id, aid, ""], [id, aid, "\uffff"]));
 }
 
+export async function importVersion(id: string, key: string, snapshot: NoteVersion) {
+  const tx = (await library()).transaction("history", "readwrite");
+  const address: [string, string, string] = [id, snapshot.id, key];
+  if (!await tx.store.getKey(address)) await tx.store.add(snapshot, address);
+  await tx.done;
+}
+
 export async function saveAnnotation(id: string, mark: Annotation, bases?: string[], restore = false) {
   const tx = (await library()).transaction(["marks", "history"], "readwrite");
   const marks = tx.objectStore("marks"), history = tx.objectStore("history");
@@ -83,8 +90,8 @@ export const storeSettings = async () => {};
 
 export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
   progress: (p: number) => void) {
-  const book: BookMeta = { ...meta, id: newRevision(), size: file.size, chunkCount: 1,
-    createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "" };
+  const book: BookMeta = { createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "",
+    ...meta, id: newRevision(), size: file.size, chunkCount: 1 };
   const tx = (await library()).transaction(["books", "files"], "readwrite");
   await Promise.all([tx.objectStore("files").add(file, book.id),
     tx.objectStore("books").add(book, book.id), tx.done]);

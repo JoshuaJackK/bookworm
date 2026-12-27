@@ -83,6 +83,9 @@ export const deleteBook = (id: string) => call(`/api/books/${id}`, { method: "DE
 export const annotationHistory = (bookId: string, aid: string) =>
   call<NoteVersion[]>(`/api/books/${bookId}/annotations?aid=${encodeURIComponent(aid)}`);
 
+export const importVersion = (id: string, key: string, snapshot: NoteVersion) =>
+  call(`/api/books/${id}/annotations`, json("POST", { key, snapshot }));
+
 export const saveAnnotation = (bookId: string, a: Annotation, bases?: string[], restore = false) =>
   call<{ action: WriteAction }>(`/api/books/${bookId}/annotations`, json("PUT", { ...a, bases, restore }))
     .then(result => result.action);

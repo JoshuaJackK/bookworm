@@ -66,6 +66,12 @@ async function open(code: string) {
     const snapshots = await getDocs(history(id, aid));
     return Promise.all(snapshots.docs.map(read<NoteVersion>));
   }
+  async function importVersion(id: string, key: string, snapshot: NoteVersion) {
+    const target = doc(history(id, snapshot.id), key);
+    await runTransaction(db, async tx => {
+      if (!(await tx.get(target)).exists()) tx.set(target, await seal(target, snapshot));
+    });
+  }
   async function saveAnnotation(id: string, a: Annotation, bases?: string[], restore = false) {
     const target = doc(marks(id), a.id);
     return runTransaction(db, async tx => {
@@ -158,7 +164,7 @@ async function open(code: string) {
       : [onSnapshot(books, refresh, error)];
     return () => { clearTimeout(timer); stop.forEach(unsubscribe => unsubscribe()); };
   }
-  return { verify, listBooks, getBook, annotationHistory, patchBook, saveAnnotation,
+  return { verify, listBooks, getBook, annotationHistory, importVersion, patchBook, saveAnnotation,
     uploadBook, downloadBook, deleteBook, importLocal, watch };
 }
 

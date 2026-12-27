@@ -38,6 +38,10 @@ export type SoundChannel = typeof SOUND_CHANNELS[number];
 export type SoundMix = Partial<Record<SoundChannel, { muted: boolean; level: number }>>;
 
 export interface Settings {
+  scanEnabled: boolean;
+  scanContrast: number;
+  scanBackground: string;
+  scanColors: boolean;
   paper: keyof typeof PAPERS;
   light: keyof typeof LIGHTS;
   room: keyof typeof ROOMS;
@@ -62,6 +66,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  scanEnabled: false,
+  scanContrast: 1.2,
+  scanBackground: "",
+  scanColors: true,
   paper: "cream",
   light: "lamp",
   room: "walnut",
@@ -102,6 +110,10 @@ function level(value: number, fallback: number) {
 
 export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   const s = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+  s.scanEnabled = s.scanEnabled === true;
+  s.scanColors = s.scanColors !== false;
+  s.scanContrast = Number.isFinite(s.scanContrast) ? Math.max(.5, Math.min(2, s.scanContrast)) : DEFAULT_SETTINGS.scanContrast;
+  if (typeof s.scanBackground !== "string" || !/^#[a-f0-9]{6}$/i.test(s.scanBackground)) s.scanBackground = "";
   if (typeof s.reducedMotion !== "boolean") delete s.reducedMotion;
   if (raw?.toolSound === undefined) s.toolSound = s.sound;
   s.audioEnabled = raw?.audioEnabled !== false;

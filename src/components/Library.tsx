@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderInput,
+  HardDriveDownload,
   Info,
   Lamp,
   List,
@@ -28,17 +29,17 @@ import LampPull from "./LampPull";
 import { Bookcase, MoveDialog } from "./Bookcase";
 import { moveBooks, shelfNames } from "@/lib/client/shelves";
 import Notebook from "./Notebook";
-import { fingerprint } from "@/lib/client/backup";
-import { findByContent } from "@/lib/client/matching";
+import { ImportQueue, useImportQueue } from "./ImportQueue";
+import LibraryBackup from "./LibraryBackup";
+import { droppedBooks } from "@/lib/client/importBooks";
 import CloudDialog from "./CloudDialog";
-import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
+import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import { loadLinen } from "@/lib/client/binding";
-import { rememberCover, shelfCover } from "@/lib/client/coverArt";
-import { openBook } from "@/lib/client/books";
-import { COVER_COLORS, hashString } from "@/lib/client/textures";
+import { shelfCover } from "@/lib/client/coverArt";
+import { COVER_COLORS } from "@/lib/client/textures";
 import type { ShelfScene } from "@/lib/three/ShelfScene";
-import { BookMeta, MAX_FILE_SIZE } from "@/lib/types";
+import { BookMeta } from "@/lib/types";
 import Modal from "./Modal";
 import SyncDialog from "./SyncDialog";
 
@@ -62,7 +63,7 @@ export default function Library() {
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<keyof typeof SORTS>("recent");
   const [query, setQuery] = useState<string | null>(null);
-  const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "edit" | "delete">(null);
+  const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "backup" | "edit" | "delete">(null);
   const [incoming, setIncoming] = useState("");
   const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -73,7 +74,7 @@ export default function Library() {
   const [moveError, setMoveError] = useState("");
   const [revision, setRevision] = useState(0);
   const [lamp, setLamp] = useState(true);
-  const [upload, setUpload] = useState<{ name: string; p: number } | null>(null);
+  const [collecting, setCollecting] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [scene, setScene] = useState<ShelfScene | null>(null);
@@ -141,6 +142,16 @@ export default function Library() {
 
   const names = useMemo(() => shelfNames(books ?? [], language), [books, language]);
   const activeScope = names.some(([name]) => name === scope) ? scope : null;
+  const queue = useImportQueue(async id => {
+    await refresh();
+    if (!id) return;
+    setSort("added");
+    setSelected(id);
+    setScope(null);
+    setQuery(null);
+    setView("book");
+  });
+  const importing = !!queue.batch || collecting;
   const empty = books !== null && books.length === 0;
   const caseView = view === "case" && !empty && ready;
   const listView = view === "list";
@@ -220,7 +231,7 @@ export default function Library() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (panel || moveIds || caseView || opening || e.metaKey || e.altKey || e.ctrlKey) return;
+      if (importing || panel || moveIds || caseView || opening || e.metaKey || e.altKey || e.ctrlKey) return;
       if (inspecting) {
         if (e.key === "Escape") finishInspection();
         else if (e.key === "ArrowLeft") shelf.current?.rotate(-Math.PI / 6);
@@ -240,70 +251,23 @@ export default function Library() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [visible, index, current, panel, open, opening, inspecting, finishInspection, caseView, moveIds]);
+  }, [visible, index, current, panel, open, opening, inspecting, finishInspection, caseView, moveIds, importing]);
 
-  const addFile = useCallback(
-    async (file: File) => {
-      setError("");
-      const format = file.name.match(/\.(pdf|epub|fb2|txt|cbz)$/i)?.[1].toLowerCase() ?? (file.type === "application/pdf" ? "pdf" : null);
-      if (!format) return setError(tr("Поддерживаются PDF, EPUB, FB2, TXT и CBZ."));
-      if (file.size > MAX_FILE_SIZE) return setError(tr("Файл больше 120 МБ."));
-      const name = file.name.replace(/\.(pdf|epub|fb2|txt|cbz)$/i, "").replace(/_+/g, " ");
-      setUpload({ name, p: 0 });
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const sha256 = crypto.subtle ? await fingerprint(bytes) : undefined;
-        if (sha256) {
-          const match = await findByContent(await listBooks(), sha256, file.size);
-          if (match) {
-            if (match.archivedAt) await patchBook(match.id, { archivedAt: null });
-            await refresh();
-            setScope(null);
-            setQuery(null);
-            setSelected(match.id);
-            setView("book");
-            return;
-          }
-        }
-        const doc = await openBook(bytes, format);
-        const pageCount = doc.numPages;
-        const meta = doc.title;
-        const title = meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name;
-        const color = COVER_COLORS[hashString(title) % COVER_COLORS.length];
-        let book: BookMeta;
-        try {
-          book = await uploadBook(file, { sha256, title, author: doc.author ?? "", pageCount, color, shelf: activeScope ?? "" }, (p) =>
-            setUpload({ name: title, p }),
-          );
-          await rememberCover(book.id, doc);
-        } finally {
-          await doc.pdf?.loadingTask.destroy();
-        }
-        await refresh();
-        setSort("added");
-        setSelected(book.id);
-        setQuery(null);
-        setView("book");
-      } catch (e) {
-        const msg = (e as Error).message;
-        setError(/password/i.test(msg) ? tr("PDF защищён паролем — снимите защиту и попробуйте снова.") : tr("Не удалось добавить книгу: {0}", tr(msg)));
-      } finally {
-        setUpload(null);
-      }
-    },
-    [refresh, tr, activeScope],
-  );
+  const addFiles = (files: File[]) => {
+    setError("");
+    setInspection(null);
+    void queue.start(files, activeScope ?? "");
+  };
 
   const addDemo = async () => {
-    setUpload({ name: tr("Демо-книга"), p: 0 });
+    setCollecting(true);
     try {
       const res = await fetch(basePath + (language === "en" ? "/demo-en.pdf" : "/demo.pdf"));
       if (!res.ok) throw new Error("demo");
-      await addFile(new File([await res.blob()], tr("Искусство медленного чтения.pdf"), { type: "application/pdf" }));
+      addFiles([new File([await res.blob()], tr("Искусство медленного чтения.pdf"), { type: "application/pdf" })]);
     } catch {
       setError(tr("Не удалось загрузить демо-книгу."));
-      setUpload(null);
-    }
+    } finally { setCollecting(false); }
   };
 
   const saveEdit = async (form: FormData) => {
@@ -348,19 +312,21 @@ export default function Library() {
       data-dim={listView && !empty}
       onDragOver={(e) => {
         e.preventDefault();
-        setDragging(true);
+        if (!importing && !panel) setDragging(true);
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDragging(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        const f = e.dataTransfer.files[0];
-        if (f) {
-          setInspection(null);
-          void addFile(f);
-        }
+        if (importing || panel || moveIds) return;
+        setCollecting(true);
+        void droppedBooks(e.dataTransfer).then(files => {
+          if (files.length) addFiles(files);
+          else setError(tr("Поддерживаются PDF, EPUB, FB2, TXT и CBZ."));
+        }).catch(() => setError(tr("Не удалось прочитать содержимое книги."))).finally(() => setCollecting(false));
       }}
     >
+      <div className="contents" inert={importing || panel === "backup"}>
       <div aria-hidden="true" className="cabinet-light" />
       <header inert={opening || inspecting} className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
         <div className="flex items-center gap-1">
@@ -413,6 +379,9 @@ export default function Library() {
           <button className="icon-btn" onClick={() => setPanel("notes")} aria-label={tr("Все пометки")} title={tr("Все пометки")}>
             <NotebookTabs size={19} />
           </button>
+          <button className="icon-btn" onClick={() => setPanel("backup")} aria-label={tr("Копия библиотеки")} title={tr("Копия библиотеки")}>
+            <HardDriveDownload size={19} />
+          </button>
           <button className="icon-btn" onClick={() => setPanel("info")} aria-label={tr("О приложении")} title={tr("О приложении")}>
             <Info size={20} />
           </button>
@@ -430,13 +399,14 @@ export default function Library() {
 
       <input
         ref={fileInput}
+        multiple
         type="file"
         accept=".pdf,.epub,.fb2,.txt,.cbz,application/pdf,application/epub+zip,text/plain,application/vnd.comicbook+zip"
         hidden
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          if (f) void addFile(f);
+          if (files.length) addFiles(files);
         }}
       />
 
@@ -532,7 +502,7 @@ export default function Library() {
           <div className="shelf-actions">
             <div className="shelf-buttons">
               <button className="binding-button" onClick={() => fileInput.current?.click()}>
-                {tr("Выбрать книгу")}
+                {tr("Выбрать книги")}
               </button>
               <button className="btn-ghost" onClick={addDemo}>
                 {tr("Поставить на полку демо-книгу")}
@@ -573,17 +543,10 @@ export default function Library() {
         </div>
       )}
 
-      {upload && (
-        <div className="glass rise fixed bottom-6 left-1/2 z-40 w-[min(360px,90vw)] -translate-x-1/2 rounded-2xl p-4">
-          <p className="truncate text-sm">{tr("Переплетаем «{0}»…", upload.name)}</p>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full rounded-full bg-[#d8bc7a] transition-all duration-500"
-              style={{ width: `${Math.max(6, upload.p * 100)}%` }}
-            />
-          </div>
-        </div>
-      )}
+      </div>
+      {collecting && <p role="status" className="glass fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl p-4">{tr("Собираем файлы…")}</p>}
+      {queue.batch && <ImportQueue batch={queue.batch} cancel={queue.cancel} close={queue.close} retry={addFiles} />}
+      {panel === "backup" && <LibraryBackup onClose={() => setPanel(null)} onLamp={setLamp} refresh={refresh} count={(books?.length ?? 0) + archived.length} />}
 
       {error && (
         <div className="glass rise fixed left-1/2 top-16 z-40 flex w-[min(440px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl py-2 pl-4 pr-2 text-sm text-red-200">
@@ -603,7 +566,7 @@ export default function Library() {
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">
             <li>{tr("← → или свайп — выбрать книгу, Enter или клик — открыть.")}</li>
-            <li>{tr("Перетащите PDF, EPUB, FB2, TXT или CBZ в окно (до 120 МБ).")}</li>
+            <li>{tr("Перетащите книги или папку сюда. До 120 МБ на книгу.")}</li>
             <li>{tr("Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.")}</li>
             <li>{tr("Значок устройств вверху — синхронизация по коду библиотеки.")}</li>
           </ul>

@@ -1,0 +1,173 @@
+import { type Annotation, type BookMeta, MAX_FILE_SIZE } from "../types";
+import { archiveWriter, archiveReader } from "./archiveFile";
+import { canonical, fingerprint, portable, valid } from "./backup";
+import { annotationHistory, cloudCode, downloadBook, getBook, importVersion, isStatic, libraryKey,
+  listBooks, loadSettings, saveAnnotation, storeSettings, uploadBook } from "./api";
+import { createJournal } from "./journal";
+import { findByContent } from "./matching";
+import { DEFAULT_SETTINGS, localSettings, sanitize, saveLocalSettings, type Settings } from "./settings";
+import type { NoteVersion } from "./conflicts";
+import { translate as tr } from "./i18n";
+
+type Progress = (current: number, total: number, title: string) => void;
+type Entry = {
+  book: BookMeta;
+  marks: Annotation[];
+  history: NoteVersion[];
+  preferences: Partial<Settings>;
+  position: unknown;
+};
+const prefs = "bookworm.preferences.", focus = "bookworm.sheet.";
+const identity = () => isStatic ? cloudCode() ?? "browser" : libraryKey();
+const date = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
+const snapshot = (a: NoteVersion) => ({ ...portable(a), ...(a.draft ? { draft: true } : {}) });
+
+// Keep only known reader preferences. Connection codes and device credentials never enter the archive.
+function preferences(value: Partial<Settings>) {
+  const clean = sanitize(value);
+  return Object.fromEntries([...Object.keys(DEFAULT_SETTINGS), "reducedMotion"].filter(k =>
+    Object.hasOwn(value, k)).map(k => [k, clean[k as keyof Settings]]));
+}
+
+function checkEntry(entry: Entry) {
+  const { book: b, marks, history } = entry;
+  if (!b || typeof b.title !== "string" || !b.title.trim() || typeof b.author !== "string" ||
+      typeof b.lastDevice !== "string" || typeof (b.shelf ?? "") !== "string" ||
+      typeof b.color !== "string" || !/^#[a-f0-9]{6}$/i.test(b.color) ||
+      !Number.isSafeInteger(b.pageCount) || b.pageCount < 1 || !Number.isSafeInteger(b.lastPage) ||
+      b.lastPage < 1 || b.lastPage > b.pageCount || !date(b.createdAt) ||
+      (b.lastOpenedAt != null && !date(b.lastOpenedAt)) || (b.archivedAt != null && !date(b.archivedAt)) ||
+      !Number.isSafeInteger(b.size) || b.size < 1 || b.size > MAX_FILE_SIZE ||
+      !Array.isArray(marks) || !marks.every(a => valid(a, b.pageCount))) throw new Error("Invalid book");
+  const types = new Map(marks.map(a => [a.id, a.type]));
+  if (types.size !== marks.length || !Array.isArray(history) ||
+      !history.every(a => valid(a, b.pageCount) && types.get(a.id) === a.type)) throw new Error("Invalid history");
+  preferences(entry.preferences);
+}
+
+async function versions(id: string, marks: Annotation[]) {
+  const result: NoteVersion[] = [];
+  // Firestore records changes to all annotation types. Other stores usually have only note versions.
+  for (let i = 0; i < marks.length; i += 6) {
+    const batch = await Promise.all(marks.slice(i, i + 6).map(a => annotationHistory(id, a.id)));
+    for (const records of batch) result.push(...records.map(snapshot));
+  }
+  return result;
+}
+
+export async function exportLibrary(password: string, progress: Progress) {
+  const owner = identity();
+  const books = await listBooks();
+  if (!books.length) throw new Error(tr("Библиотека пуста"));
+  const writer = await archiveWriter(password);
+  const settings = preferences(await loadSettings() ?? localSettings());
+  await writer.json({ count: books.length, settings, lamp: localStorage.getItem("bookworm.shelf.lamp") !== "off" });
+  for (const [i, item] of books.entries()) {
+    if (identity() !== owner) throw new Error("Library changed");
+    progress(i, books.length, item.title);
+    const { book, annotations } = await getBook(item.id);
+    const { edits } = await createJournal(item.id, () => {}, () => {});
+    if (edits.length) throw new Error(tr("Откройте «{0}» и дождитесь сохранения пометок.", item.title));
+    const history = await versions(item.id, annotations);
+    const bytes = await downloadBook(book, p => progress(i + p * .8, books.length, book.title));
+    const sha256 = await fingerprint(bytes);
+    if (book.sha256 && sha256 !== book.sha256) throw new Error(tr("Файл книги повреждён."));
+    const entry: Entry = {
+      book: { ...book, sha256 }, marks: annotations.map(portable), history,
+      preferences: preferences(JSON.parse(localStorage.getItem(prefs + book.id) ?? "{}")),
+      position: JSON.parse(localStorage.getItem(focus + (book.sha256 || book.id)) ?? "null"),
+    };
+    checkEntry(entry);
+    await writer.json(entry);
+    await writer.append(bytes);
+  }
+  if (identity() !== owner) throw new Error("Library changed");
+  return writer.finish();
+}
+
+async function addVersions(id: string, history: NoteVersion[], existing: NoteVersion[]) {
+  const known = new Set(existing.map(canonical));
+  for (const a of history) {
+    const value = snapshot(a);
+    const json = canonical(value);
+    if (known.has(json)) continue;
+    const hex = await fingerprint(new TextEncoder().encode(json));
+    const key = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20,32)].join("-");
+    await importVersion(id, key, value);
+    known.add(json);
+  }
+}
+
+export async function inspectLibrary(file: Blob, password: string, progress: Progress) {
+  const owner = identity();
+  const cursor = await archiveReader(file, password);
+  const reader = cursor();
+  const { count, settings, lamp } = await reader.json();
+  if (!Number.isSafeInteger(count) || count < 1 || count > file.size / 40 || typeof lamp !== "boolean")
+    throw new Error("Invalid library");
+  const defaults = sanitize(preferences(settings));
+  let annotations = 0, archived = 0;
+  for (let i = 0; i < count; i++) {
+    const entry: Entry = await reader.json();
+    checkEntry(entry);
+    progress(i, count, entry.book.title);
+    const bytes = await reader.read();
+    if (bytes.length !== entry.book.size || await fingerprint(bytes) !== entry.book.sha256)
+      throw new Error("Invalid file");
+    annotations += entry.marks.length;
+    if (entry.book.archivedAt) archived++;
+  }
+  reader.finish();
+
+  async function restore(includeSettings: boolean, report: Progress) {
+    const source = cursor();
+    await source.json();
+    const books = await listBooks();
+    let added = 0, merged = 0, conflicts = 0, imported = 0;
+    for (let i = 0; i < count; i++) {
+      if (identity() !== owner) throw new Error("Library changed");
+      const { book, marks, history, preferences: overrides, position }: Entry = await source.json();
+      const { title, author, pageCount, color, shelf, lastPage, lastDevice, lastOpenedAt, createdAt, sha256 } = book;
+      report(i, count, title);
+      const bytes = await source.read();
+      let dest = await findByContent(books, sha256!, book.size);
+      let existing: Annotation[] = [];
+      if (dest) {
+        if (dest.pageCount !== pageCount) throw new Error("Different edition");
+        existing = (await getBook(dest.id)).annotations;
+        merged++;
+      } else {
+        const meta = { title, author, pageCount, color, shelf: shelf ?? "", sha256, lastPage, lastDevice,
+          lastOpenedAt, createdAt, ...(isStatic && book.archivedAt ? { archivedAt: book.archivedAt } : {}) };
+        dest = await uploadBook(new Blob([bytes]), meta, p => report(i + p * .7, count, title));
+        books.push(dest);
+        added++;
+        if (includeSettings) {
+          localStorage.setItem(prefs + dest.id, JSON.stringify(preferences(overrides)));
+          if (position) localStorage.setItem(focus + sha256, JSON.stringify(position));
+        }
+      }
+      const known = new Map(existing.map(a => [a.id, a]));
+      for (const a of marks) {
+        const old = known.get(a.id);
+        if (old) {
+          if (canonical(portable(old)) !== canonical(portable(a))) conflicts++;
+          continue;
+        }
+        const action = await saveAnnotation(dest.id, portable(a));
+        if (action === "write") imported++;
+        else if (action !== "skip") conflicts++;
+      }
+      if (history.length) await addVersions(dest.id, history.filter(a => !known.has(a.id) || known.get(a.id)?.type === a.type),
+        await versions(dest.id, existing));
+    }
+    source.finish();
+    if (includeSettings) {
+      await storeSettings(defaults);
+      saveLocalSettings(defaults);
+      localStorage.setItem("bookworm.shelf.lamp", lamp ? "on" : "off");
+    }
+    return { added, merged, conflicts, imported };
+  }
+  return { count: count as number, annotations, archived, restore };
+}

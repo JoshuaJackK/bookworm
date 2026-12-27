@@ -34,6 +34,7 @@ export const getBook = async (...args: Parameters<typeof server.getBook>) => (aw
 export const patchBook = async (...args: Parameters<typeof server.patchBook>) => (await backend()).patchBook(...args);
 export const deleteBook = async (...args: Parameters<typeof server.deleteBook>) => (await backend()).deleteBook(...args);
 export const annotationHistory = async (id: string, aid: string) => (await backend()).annotationHistory(id, aid);
+export const importVersion = async (...args: Parameters<typeof server.importVersion>) => (await backend()).importVersion(...args);
 export const saveAnnotation = async (...args: Parameters<typeof server.saveAnnotation>) => (await backend()).saveAnnotation(...args);
 export const uploadBook = async (...args: Parameters<typeof server.uploadBook>) => (await backend()).uploadBook(...args);
 export async function downloadBook(...args: Parameters<typeof server.downloadBook>) {

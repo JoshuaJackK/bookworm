@@ -163,11 +163,15 @@
   .case-status { display: none; }
 }
 @media (max-width: 520px) {
-  .library-room .library-tools:has(.case-toggle) .icon-btn, .library-room .case-toggle {
-    width: clamp(25px, calc((100vw - 116px) / 8), 38px);
+  .library-room .library-tools .icon-btn, .library-room .case-toggle {
+    width: clamp(24px, calc((100vw - 102px) / 10), 38px);
   }
   .case-toggle { height: 35px; border: none; background: none; }
-  .library-room .library-tools:has(.case-toggle) { padding-inline: 4px; gap: 0; }
+  .library-room .library-tools { padding-inline: 4px; gap: 0; }
+}
+@media (max-width: 349px) {
+  .library-room .library-tools > .flex { gap: 0; }
+  .library-room .library-tools [role=group] button { width: 26px; }
 }
 @media (max-height: 500px) {
   .case-toolbar { padding-block: 3px; }
