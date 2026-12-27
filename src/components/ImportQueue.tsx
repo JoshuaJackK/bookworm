@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, CircleAlert, LoaderCircle } from "lucide-react";
 import { listBooks } from "@/lib/client/api";
 import { importBook } from "@/lib/client/importBooks";
@@ -16,11 +16,18 @@ type Batch = { rows: Row[]; index: number; progress: number; busy: boolean };
 export function useImportQueue(finish: (id?: string) => Promise<void>) {
   const { tr } = useLanguage();
   const [batch, setBatch] = useState<Batch>();
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const stop = useRef(false);
   const running = useRef(false);
   const start = async (files: File[], shelf: string) => {
     if (!files.length || running.current) return;
     running.current = true;
+    setNotice("");
     stop.current = false;
     const rows: Row[] = files.map(file => ({ file, status: "waiting" }));
     let selected: string | undefined;
@@ -49,11 +56,15 @@ export function useImportQueue(finish: (id?: string) => Promise<void>) {
       });
     } finally {
       running.current = false;
-      setBatch(rows.length === 1 && rows[0].status === "added" ? undefined :
-        { rows, index: rows.length, progress: 0, busy: false });
+      if (rows.length === 1 && selected) {
+        const row = rows[0];
+        if (row.status === "duplicate") setNotice(tr("Уже на полке") + " · " + row.message);
+        if (row.status === "restored") setNotice(tr("Из корзины") + " · " + row.file.name);
+        setBatch(undefined);
+      } else setBatch({ rows, index: rows.length, progress: 0, busy: false });
     }
   };
-  return { batch, start, cancel: () => { stop.current = true; }, close: () => setBatch(undefined) };
+  return { batch, start, notice, cancel: () => { stop.current = true; }, close: () => setBatch(undefined) };
 }
 
 export function ImportQueue({ batch, cancel, close, retry }: {

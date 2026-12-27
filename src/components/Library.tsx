@@ -546,6 +546,7 @@ export default function Library() {
       </div>
       {collecting && <p role="status" className="glass fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl p-4">{tr("Собираем файлы…")}</p>}
       {queue.batch && <ImportQueue batch={queue.batch} cancel={queue.cancel} close={queue.close} retry={addFiles} />}
+      {queue.notice && !panel && <p role="status" className="glass pointer-events-none fixed left-1/2 top-16 z-40 max-w-[90vw] -translate-x-1/2 truncate rounded-full px-4 py-2 text-sm">{queue.notice}</p>}
       {panel === "backup" && <LibraryBackup onClose={() => setPanel(null)} onLamp={setLamp} refresh={refresh} count={(books?.length ?? 0) + archived.length} />}
 
       {error && (
