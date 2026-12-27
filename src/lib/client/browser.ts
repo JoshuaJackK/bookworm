@@ -1,3 +1,4 @@
+import { resolveWrite } from "./conflicts";
 import { openDB, type DBSchema } from "idb";
 import type { Annotation, BookMeta } from "../types";
 import type { Settings } from "./settings";
@@ -46,8 +47,14 @@ export async function deleteBook(id: string) {
   await Promise.all([tx.objectStore("files").delete(id), tx.objectStore("books").delete(id),
     tx.objectStore("marks").delete(range(id)), tx.done]);
 }
-export const saveAnnotation = async (id: string, mark: Annotation) =>
-  (await library()).put("marks", mark, [id, mark.id]);
+export async function saveAnnotation(id: string, mark: Annotation, bases?: string[]) {
+  const tx = (await library()).transaction("marks", "readwrite");
+  const old = await tx.store.get([id, mark.id]);
+  const action = resolveWrite(old, mark, bases);
+  if (action === "copy") mark = { ...mark, id: crypto.randomUUID() };
+  if (action !== "skip") await tx.store.put(mark, [id, mark.id]);
+  await tx.done;
+}
 export const removeAnnotation = async (id: string, aid: string) =>
   (await library()).delete("marks", [id, aid]);
 
@@ -55,7 +62,7 @@ export const removeAnnotation = async (id: string, aid: string) =>
 export const loadSettings = async (): Promise<Partial<Settings> | null> => null;
 export const storeSettings = async () => {};
 
-export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color">,
+export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
   progress: (p: number) => void) {
   const book: BookMeta = { ...meta, id: crypto.randomUUID(), size: file.size, chunkCount: 1,
     createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "" };

@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { contactShadow, coverMaterial, fibreMap, headbands, paperMaterial, silkRibbon } from "./bookMaterials";
 import type { Annotation } from "@/lib/types";
 import type { PageStore } from "@/lib/client/pageStore";
-import { quoteForRange, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
+import { textAnchor, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
 import { LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 import { candleHolder, deskMaterial, fountainPen } from "./desk";
 import { giltCover, jacket } from "@/lib/client/binding";
@@ -22,6 +22,7 @@ export interface BookEvents {
   onCreate: (a: Pick<Annotation, "page" | "type" | "color" | "data">) => void;
   onErase: (id: string) => void;
   onTapCenter: () => void;
+  onJump: (page: number) => void;
 }
 
 interface Hit {
@@ -1393,7 +1394,7 @@ export class BookScene {
         color: this.color,
         data: {
           rects: rectsForRange(g.words, g.anchor, g.end),
-          quote: quoteForRange(g.words, g.anchor, g.end),
+          ...textAnchor(g.words, g.anchor, g.end),
           wordRange: [Math.min(g.anchor, g.end), Math.max(g.anchor, g.end)],
         },
       });
@@ -1412,7 +1413,7 @@ export class BookScene {
     this.ray(e.clientX, e.clientY);
     const [flag] = this.raycaster.intersectObjects(this.flags.children, false);
     if (flag) {
-      this.goTo(flag.object.userData.page);
+      this.events.onJump(flag.object.userData.page);
       return;
     }
     if (h) {
@@ -1425,6 +1426,14 @@ export class BookScene {
         toolTouch("note");
         if (this.settings.haptics && e.pointerType === "touch") navigator.vibrate?.(8);
         this.events.onNotePlace(h.page, h.x, h.y, e.clientX, e.clientY);
+        return;
+      }
+      const link = this.tool === "hand" && this.store.internalLink(h.page, h.x, h.y);
+      if (link) {
+        const spread = this.spread;
+        void link.then(target => {
+          if (target && this.spread === spread) this.events.onJump(target);
+        });
         return;
       }
       if (this.zoomTarget < 1.05 && this.edgeness(h) > 0.94) {

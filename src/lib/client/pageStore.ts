@@ -201,12 +201,42 @@ export class PageStore {
     this.drawAnnotations(ctx, n, false, true);
   }
 
+  private links = new Map<number, { rect: Rect; destination: unknown }[]>();
+
+  internalLink(n: number, x: number, y: number) {
+    const pdf = this.doc.pdf;
+    const link = this.links.get(n)?.find(({ rect: [left, top, w, h] }) =>
+      x >= left && x <= left + w && y >= top && y <= top + h);
+    if (!pdf || !link) return;
+    return (async () => {
+      const dest = typeof link.destination === "string" ? await pdf.getDestination(link.destination) : link.destination;
+      if (!Array.isArray(dest) || !dest.length) return;
+      const index = typeof dest[0] === "number" ? dest[0] : await pdf.getPageIndex(dest[0]);
+      if (Number.isInteger(index) && index >= 0 && index < this.count) return index + 1;
+    })().catch(() => undefined);
+  }
+
   async renderRaw(n: number, W: number, H: number) {
     if (!this.doc.pdf) return this.doc.flow.render(n, W, H);
     const page = await this.doc.pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
     const scale = Math.min(W / base.width, H / base.height);
     const viewport = page.getViewport({ scale });
+    if (W === this.W && !this.links.has(n)) {
+      // Only local PDF destinations. Never activate a URI, script or launch action.
+      void page.getAnnotations({ intent: "display" }).then(items => {
+        const links = [];
+        for (const item of items) {
+          if (item.subtype !== "Link" || !item.dest || !Array.isArray(item.rect)) continue;
+          const [x, y] = viewport.convertToViewportPoint(item.rect[0], item.rect[1]);
+          const [x2, y2] = viewport.convertToViewportPoint(item.rect[2], item.rect[3]);
+          const rect: Rect = [(Math.min(x, x2) + (W - viewport.width) / 2) / W,
+            (Math.min(y, y2) + (H - viewport.height) / 2) / H, Math.abs(x - x2) / W, Math.abs(y - y2) / H];
+          links.push({ rect, destination: item.dest });
+        }
+        if (!this.disposed) this.links.set(n, links);
+      }).catch(() => {});
+    }
     const inner = makeCanvas(viewport.width, viewport.height);
     await page.render({ canvas: inner, viewport }).promise;
     const out = makeCanvas(W, H);

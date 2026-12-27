@@ -1,6 +1,6 @@
 import type { Annotation } from "../types";
 
-export type Edit = { key: string; value: Annotation | null | number };
+export type Edit = { key: string; value: Annotation | null | number; bases?: string[] };
 export type Journal = {
   put: (edit: Edit) => Promise<void>;
   remove: (key: string) => Promise<void>;
@@ -35,6 +35,8 @@ export class Outbox {
 
   add(edit: Edit) {
     this.revision++;
+    const previous = this.pending.get(edit.key);
+    if (edit.bases && previous?.bases) edit.bases = [...new Set([...previous.bases, ...edit.bases])];
     this.pending.set(edit.key, edit);
     this.write(edit.key, () => this.journal.put(edit));
     void this.flush(edit.key);

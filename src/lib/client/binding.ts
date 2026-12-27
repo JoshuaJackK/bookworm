@@ -70,15 +70,50 @@ export function giltCover(title: string, author: string, color: string) {
   return c;
 }
 
-// Fit the publisher's image inside the boards without cropping its title or stretching it.
+export function backCover(color: string) {
+  const base = bindingCloth(color);
+  const c = makeCanvas(768, 1088);
+  const ctx = c.getContext("2d")!;
+  // The hinge is on the right when looking at the back of the book.
+  ctx.translate(c.width, 0);
+  ctx.scale(-1, 1);
+  if (base) ctx.drawImage(base, 0, 0);
+  else cloth(ctx, c.width, c.height, color, 5);
+  ornament(ctx, 394, 370, 70, "#dfad62");
+  return c;
+}
+
+// Mount the entire publisher's image on cloth, including unusually wide jackets.
 export function jacket(image: HTMLCanvasElement, color: string) {
   const c = makeCanvas(768, 1088);
   const ctx = c.getContext("2d")!;
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, c.width, c.height);
-  const scale = Math.min(734 / image.width, 1074 / image.height);
+  cloth(ctx, c.width, c.height, color, hashString(color));
+  const scale = Math.min(680 / image.width, 1018 / image.height);
   const w = image.width * scale, h = image.height * scale;
-  ctx.drawImage(image, 395 - w / 2, 544 - h / 2, w, h);
+  const x = 397 - w / 2, y = 544 - h / 2;
+  const foil = ctx.createLinearGradient(0, 0, 768, 480);
+  foil.addColorStop(0, "#aa7333");
+  foil.addColorStop(.32, "#ffe3a1");
+  foil.addColorStop(.62, "#b48648");
+  foil.addColorStop(1, "#f2cf87");
+  ctx.strokeStyle = foil;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(45, 22, 704, 1044);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x - 5, y - 5, w + 10, h + 10);
+  ctx.drawImage(image, x, y, w, h);
+  ctx.strokeStyle = "#1e0c0680";
+  ctx.strokeRect(x, y, w, h);
+  if (y > 62) {
+    for (const cy of [(y + 18) / 2, 1088 - (y + 18) / 2]) {
+      ctx.save();
+      ctx.translate(397, cy);
+      ctx.fillStyle = foil;
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.restore();
+    }
+  }
   const hinge = ctx.createLinearGradient(0, 0, 55, 0);
   hinge.addColorStop(0, "#ffffdd38");
   hinge.addColorStop(.45, "#13070094");

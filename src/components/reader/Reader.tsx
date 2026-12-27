@@ -12,6 +12,7 @@ import {
   List,
   Maximize,
   Pin,
+  FileText,
   Plus,
   Redo2,
   Search,
@@ -23,13 +24,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
 import { createJournal } from "@/lib/client/journal";
 import { overlay, type Outbox } from "@/lib/client/outbox";
-import { backup, fingerprint, restore } from "@/lib/client/backup";
+import { downloadBackup, fingerprint, restore } from "@/lib/client/backup";
 import { ensureFonts } from "@/lib/client/fonts";
 import type { PageStore } from "@/lib/client/pageStore";
 import { loadLinen } from "@/lib/client/binding";
 import { rememberCover } from "@/lib/client/coverArt";
 import { openBook, bookOutline } from "@/lib/client/books";
-import { quoteForRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
+import { textAnchor, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
 import { soundLevel, LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
 import { applyMix, startAmbience } from "@/lib/client/sound";
 import { useSettings } from "@/lib/client/useSettings";
@@ -37,6 +38,7 @@ import type { BookScene, Tool } from "@/lib/three/BookScene";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
 import ReadingMode from "./ReadingMode";
+import SinglePage from "./SinglePage";
 import HeldPage from "./HeldPage";
 import BookMap from "./BookMap";
 import SettingsPanel, { SoundButton } from "./SettingsPanel";
@@ -60,7 +62,7 @@ export default function Reader({ id }: { id: string }) {
   const router = useRouter();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BookScene | null>(null);
-  const [settings, update] = useSettings();
+  const [settings, update] = useSettings(id);
   const [book, setBook] = useState<BookMeta | null>(null);
   const [store, setStore] = useState<PageStore | null>(null);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
@@ -86,6 +88,7 @@ export default function Reader({ id }: { id: string }) {
   const [ui, setUi] = useState(true);
   const [side, setSide] = useState<SideTab | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const [tool, setTool] = useState<Tool>("hand");
   const [toolOptions, setToolOptions] = useState(false);
@@ -111,7 +114,11 @@ export default function Reader({ id }: { id: string }) {
   const digest = useRef("");
   const position = useRef(1);
   const notes = useAnnotations(outbox);
-  const { create, update: commit, step, snapshot } = notes;
+  const { create, update: commitMark, step, snapshot } = notes;
+  const commit = useCallback((key: string, mark: Annotation | null) => {
+    if (!mark && cloudCode()) setToast(tr("Пометка перемещена в общую корзину."));
+    commitMark(key, mark);
+  }, [commitMark, tr]);
 
   const settingsRef = useRef<Prefs>(settings);
   const createRef = useRef(create);
@@ -152,6 +159,8 @@ export default function Reader({ id }: { id: string }) {
         loadLinen(),
       ]);
       digest.current = crypto.subtle ? await fingerprint(bytes) : "";
+      if (data.book.sha256 && digest.current && data.book.sha256 !== digest.current)
+        throw new Error(tr("Файл книги повреждён."));
       const doc = await openBook(bytes);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
@@ -175,6 +184,14 @@ export default function Reader({ id }: { id: string }) {
           onNotePlace: (p, px, py, x, y) => setNote({ x, y, page: p, px, py }),
           onCreate: (a) => createRef.current(a),
           onErase: (aid) => commitRef.current(aid, null),
+          onJump: target => {
+            if (dead || !engine) return;
+            const from = engine.currentPage;
+            if (target !== from) setReturnTo(old => old === target ? null : old ?? from);
+            setUi(true);
+            engine.goTo(target);
+            setPage(target);
+          },
           onTapCenter: () => {
             setUi((v) => !v);
             setToolOptions(false);
@@ -187,7 +204,13 @@ export default function Reader({ id }: { id: string }) {
       );
       scene.current = engine;
       snapshot()(overlay(data.annotations, edits));
-      setPage(data.book.lastPage);
+      const requested = Number(location.hash.match(/^#page=(\d+)$/)?.[1]);
+      if (Number.isInteger(requested) && requested >= 1 && requested <= pages.count) {
+        if (requested !== data.book.lastPage) setReturnTo(data.book.lastPage);
+        engine.goTo(requested);
+        setPage(requested);
+        history.replaceState(history.state, "", location.pathname + location.search);
+      } else setPage(data.book.lastPage);
       setStore(pages);
       setLoad(1);
       void bookOutline(doc).then((o) => !dead && setOutline(o));
@@ -201,7 +224,7 @@ export default function Reader({ id }: { id: string }) {
       pages?.dispose();
       clearTimeout(flashTimer.current);
     };
-  }, [id, snapshot]);
+  }, [id, snapshot, tr]);
 
   useEffect(() => { store?.refreshEndpaper(); }, [store, tr]);
   useEffect(() => scene.current?.setReading(reading), [reading, store]);
@@ -296,8 +319,8 @@ export default function Reader({ id }: { id: string }) {
     (target: number, rects?: Rect[]) => {
       const s = scene.current;
       if (!s || !store) return;
-      const from = reading ? page : s.currentPage;
-      if (s.spreadOf(target) !== s.spreadOf(from)) setReturnTo(from);
+      const from = page;
+      if (target !== from) setReturnTo(old => old === target ? null : old ?? from);
       s.goTo(target);
       setPage(target);
       if (rects?.length) {
@@ -307,7 +330,7 @@ export default function Reader({ id }: { id: string }) {
       }
       if (window.innerWidth < 700) setSide(null);
     },
-    [store, reading, page],
+    [store, page],
   );
 
   const marksHere = notes.list.filter(
@@ -318,7 +341,7 @@ export default function Reader({ id }: { id: string }) {
     const s = scene.current;
     if (!s) return;
     const p = page;
-    const existing = notes.ref.current.find((a) => a.type === "bookmark" && a.page === p);
+    const existing = notes.ref.current.find((a) => !a.deletedAt && a.type === "bookmark" && a.page === p);
     if (existing) commit(existing.id, null);
     else {
       const n = notes.ref.current.filter((a) => a.type === "bookmark").length;
@@ -492,7 +515,7 @@ export default function Reader({ id }: { id: string }) {
       {store && book && (
         <>
           <div className={`absolute left-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(12.5vw-5.5px)]">
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(11.11vw-5.5px)]">
               <button className="icon-btn" onClick={leave} aria-label={tr("В библиотеку")} title={tr("В библиотеку")}>
                 <ChevronLeft size={22} />
               </button>
@@ -511,9 +534,12 @@ export default function Reader({ id }: { id: string }) {
           </div>
 
           <div className={`absolute right-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(12.5vw-5.5px)]">
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(11.11vw-5.5px)]">
               <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label={tr("Закладка")} title={tr("Закладка (B)")}>
                 <Bookmark size={19} fill={marksHere[0]?.color ?? "none"} />
+              </button>
+              <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label={tr("Одна страница")} title={tr("Одна страница")}>
+                <FileText size={19} />
               </button>
               <button className="icon-btn" onClick={() => setReading(true)} aria-label={tr("Режим чтения")} title={tr("Режим чтения (T)")}>
                 <BookOpenText size={19} />
@@ -531,7 +557,7 @@ export default function Reader({ id }: { id: string }) {
           <div className={`pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-col items-center gap-1 px-2 [&>*]:pointer-events-auto ${chrome} ${ui ? "" : "translate-y-6"}`}>
             {returnTo !== null && returnTo !== page && (
               <button className="glass rise flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm" onClick={() => jump(returnTo)}>
-                <CornerUpLeft size={15} /> {tr("Вернуться на стр.")} {returnTo}
+                <CornerUpLeft size={15} /> {tr("Вернуться, где я читал") + " · " + tr("стр.")} {returnTo}
               </button>
             )}
             {toolOptions && (
@@ -594,6 +620,8 @@ export default function Reader({ id }: { id: string }) {
             </div>
           </div>
 
+          {sheetOpen && <SinglePage store={store} bookKey={book.sha256 || id} page={page} marks={notes.list}
+            onPage={setPage} onClose={() => { setSheetOpen(false); scene.current?.goTo(page); }} />}
           {reading && (
             <ReadingMode
               pinButton={<>{pinButton}{mapButton}</>}
@@ -607,7 +635,7 @@ export default function Reader({ id }: { id: string }) {
               onHighlight={(p, from, to, color) => {
                 const words = store.cachedWords(p);
                 create({ page: p, type: "highlight", color, data: {
-                  wordRange: [from, to], quote: quoteForRange(words, from, to), rects: rectsForRange(words, from, to),
+                  wordRange: [from, to], ...textAnchor(words, from, to), rects: rectsForRange(words, from, to),
                 } });
               }}
             />
@@ -627,12 +655,8 @@ export default function Reader({ id }: { id: string }) {
               title={book.title}
               onBackup={() => {
                 if (!digest.current) return setToast(tr("Для резервных копий откройте книгу через HTTPS или localhost."));
-                const data = backup(book, digest.current, page, notes.ref.current);
-                const link = document.createElement("a");
-                link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-                link.download = book.title.slice(0, 60) + ".bookworm.json";
-                link.click();
-                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                void downloadBackup(book, digest.current, page, notes.ref.current)
+                  .catch(() => setToast(tr("Не удалось сохранить JSON.")));
               }}
               onRestore={async file => {
                 if (!digest.current) return setToast(tr("Для резервных копий откройте книгу через HTTPS или localhost."));

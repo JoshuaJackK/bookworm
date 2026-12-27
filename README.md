@@ -116,12 +116,16 @@ Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** o
 
 ## Back up and restore reading progress
 
-Open **Contents and notes → Notes** (Оглавление и заметки → Заметки).
+Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and archived Firestore books. An archive retains the file and still uses cloud storage.
+
+For one open book, use **Contents and notes → Notes** (Оглавление и заметки → Заметки).
 
 1. Choose **Save JSON** (Сохранить JSON). The versioned backup contains the current page, bookmarks, margin notes, highlights, underlines, pen and pencil strokes. Markdown remains available for a readable outline.
-2. Keep the original book separately. **The JSON file is unencrypted**, even for a cloud library. Store it somewhere private.
-3. Open the same book and choose **Load JSON** (Загрузить JSON). A renamed copy works. Bookworm checks the file's SHA-256 fingerprint and page count before offering to merge annotations and reopen the saved page.
-4. Review the counts and confirm. Existing marks with conflicting IDs are kept. Repeating an import from the same backup skips marks already present. An invalid backup or different edition is rejected before import.
+2. Keep the original book separately. **The JSON file is unencrypted**, even for a cloud library. It includes deleted annotations. Store it somewhere private.
+3. Add the book on the destination device. Choose **Load JSON** (Загрузить JSON) under **All annotations** or in the open book. Bookworm checks the SHA-256 digest of the original bytes and the page count. A renamed file works. Only the shelf offers a manual exception when one different file has the same title, author and page count. Review it carefully because highlights can shift.
+4. Review the counts and confirm. Existing marks with conflicting IDs are kept. Repeating an import from the same backup skips marks already present. Deleted entries cannot erase matching live notes. Schema 2 includes a checksum for accidental corruption, stable annotation IDs, timestamps and text around new selections. Older version 1 exports receive structural validation only.
+
+**Single page** (Одна страница) keeps the original layout. Use ↑ and ↓ to scroll, ← and → to turn, + and − to zoom, 0 to reset and Esc to return to the 3D book. Zoom and scroll offsets are local to this browser. Each book remembers reading preferences separately. Audio remains shared. After jumping from a search result, contents entry or internal PDF link, use **Back to where I was reading** or **R**.
 
 Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. On a plain HTTP server without Web Crypto, retries only work while the reader is open.
 
@@ -161,11 +165,12 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, apply [the SQL migration](drizzle/0000_initial.sql) to an empty database, then run `npm run build` and `npm start`. Treat library codes as private access credentials.
+Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, back up the database and apply pending [SQL migrations](drizzle) in numeric order through [0002](drizzle/0002_portable_marks.sql), then run `npm run build` and `npm start`. Treat library codes as private access credentials.
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Check annotation geometry, word selection and translation coverage |
+| `npm test` | Check annotation geometry, JSON round trips, conflict handling, word selection and translation coverage |
+| `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, failed imports, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
@@ -179,7 +184,7 @@ For a fork, choose **Settings → Pages → GitHub Actions**. The workflow deriv
 
 ### Hosting your own sync service
 
-For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
+For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. Deploy the new rules before updating clients. Edits to existing marks require write access to encrypted history records. Concurrent edits keep both versions, and a stale deletion cannot overwrite a newer edit. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
 
 ## Architecture
 

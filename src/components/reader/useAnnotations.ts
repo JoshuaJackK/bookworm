@@ -16,14 +16,20 @@ export function useAnnotations(outbox: RefObject<Outbox | null>) {
 
   const put = useCallback((next: Annotation[]) => {
     ref.current = next;
-    setList(next);
+    setList(next.filter(a => !a.deletedAt));
   }, []);
 
   const apply = useCallback(
     (id: string, value: Annotation | null) => {
+      const previous = ref.current.find(a => a.id === id);
+      const base = previous?.updatedAt ?? previous?.createdAt;
+      const now = new Date(Math.max(Date.now(), base ? Date.parse(base) + 1 : 0)).toISOString();
+      if (!value && previous) value = { ...previous, deletedAt: now, updatedAt: now };
+      else if (value && previous) value = { ...value, updatedAt: now, deletedAt: value.deletedAt ?? null };
+      else if (value) value = { ...value, updatedAt: value.updatedAt ?? value.createdAt, deletedAt: value.deletedAt ?? null };
       const rest = ref.current.filter((a) => a.id !== id);
       put(value ? [...rest, value] : rest);
-      outbox.current!.add({ key: id, value });
+      outbox.current!.add({ key: id, value, bases: base ? [base] : [] });
     },
     [outbox, put],
   );
@@ -45,7 +51,7 @@ export function useAnnotations(outbox: RefObject<Outbox | null>) {
       const range = a.data.wordRange;
       if (range && (a.type === "highlight" || a.type === "underline")) {
         const existing = ref.current.find(item =>
-          item.page === a.page && item.type === a.type &&
+          !item.deletedAt && item.page === a.page && item.type === a.type &&
           item.data.wordRange?.[0] === range[0] && item.data.wordRange[1] === range[1],
         );
         if (existing) {

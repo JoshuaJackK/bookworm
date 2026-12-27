@@ -30,12 +30,12 @@ export async function createJournal(id: string, status: (failed: boolean) => voi
   // of simultaneous requests without blocking the local journal.
   const waiters: (() => void)[] = [];
   let slots = 6;
-  const send = async ({ key, value }: Edit) => {
+  const send = async ({ key, value, bases }: Edit) => {
     if (owner !== identity()) throw new Error("Library changed");
     if (typeof value === "number") {
       const { book } = await patchBook(id, { lastPage: value, lastDevice: deviceName() });
       saved([book.lastPage, book.lastDevice].join("|"));
-    } else if (value) await saveAnnotation(id, value);
+    } else if (value) await saveAnnotation(id, value, bases);
     else await removeAnnotation(id, key);
   };
   const queue = new Outbox(journal, async edit => {

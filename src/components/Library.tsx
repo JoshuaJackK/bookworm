@@ -5,19 +5,31 @@ import { useLanguage } from "@/lib/client/i18n";
 import {
   ArrowUpDown,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FolderInput,
   Info,
   Lamp,
   List,
   MonitorSmartphone,
+  NotebookTabs,
   Pencil,
   Plus,
+  Rotate3D,
+  RotateCcw,
   Search,
+  ShelvingUnit,
   Trash2,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LampPull from "./LampPull";
+import { Bookcase, MoveDialog } from "./Bookcase";
+import { moveBooks, shelfNames } from "@/lib/client/shelves";
+import Notebook from "./Notebook";
+import { fingerprint } from "@/lib/client/backup";
+import { findByContent } from "@/lib/client/matching";
 import CloudDialog from "./CloudDialog";
 import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey, uploadBook } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
@@ -46,20 +58,30 @@ export default function Library() {
   const shelf = useRef<ShelfScene | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [books, setBooks] = useState<BookMeta[] | null>(null);
+  const [archived, setArchived] = useState<BookMeta[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<keyof typeof SORTS>("recent");
   const [query, setQuery] = useState<string | null>(null);
-  const [panel, setPanel] = useState<null | "info" | "sync" | "edit" | "delete">(null);
+  const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "edit" | "delete">(null);
   const [incoming, setIncoming] = useState("");
   const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
-  const [listView, setListView] = useState(false);
+  const [view, setView] = useState<"book" | "case" | "list" | null>(null);
+  const [scope, setScope] = useState<string | null>(null);
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
+  const [moving, setMoving] = useState(false);
+  const [moveError, setMoveError] = useState("");
+  const [revision, setRevision] = useState(0);
   const [lamp, setLamp] = useState(true);
   const [upload, setUpload] = useState<{ name: string; p: number } | null>(null);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [scene, setScene] = useState<ShelfScene | null>(null);
+  const ready = !!scene;
   const [opening, setOpening] = useState(false);
+  const [inspection, setInspection] = useState<string | null>(null);
+  const inspectButton = useRef<HTMLButtonElement>(null);
+  const closeInspection = useRef<HTMLButtonElement>(null);
 
   const toggleLamp = () => {
     setLamp(!lamp);
@@ -68,8 +90,11 @@ export default function Library() {
 
   const refresh = useCallback(async () => {
     try {
-      const list = await listBooks();
+      const all = await listBooks();
+      setArchived(all.filter(b => b.archivedAt));
+      const list = all.filter(b => !b.archivedAt);
       setBooks((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
+      setView(prev => prev ?? (list.length > 16 ? "case" : "book"));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -114,19 +139,26 @@ export default function Library() {
     };
   }, [refresh, tr]);
 
+  const names = useMemo(() => shelfNames(books ?? [], language), [books, language]);
+  const activeScope = names.some(([name]) => name === scope) ? scope : null;
+  const empty = books !== null && books.length === 0;
+  const caseView = view === "case" && !empty && ready;
+  const listView = view === "list";
   const visible = useMemo(() => {
     const q = (query ?? "").toLowerCase().trim();
-    const list = (books ?? []).filter((b) => !q || `${b.title} ${b.author}`.toLowerCase().includes(q));
+    const list = (books ?? []).filter((b) => (activeScope === null || (b.shelf ?? "") === activeScope) &&
+      (!q || `${b.title} ${b.author}`.toLowerCase().includes(q)));
     return [...list].sort((a, b) => {
       if (sort === "title") return a.title.localeCompare(b.title, language);
       if (sort === "author") return a.author.localeCompare(b.author, language);
       if (sort === "added") return b.createdAt.localeCompare(a.createdAt);
       return (b.lastOpenedAt ?? b.createdAt).localeCompare(a.lastOpenedAt ?? a.createdAt);
     });
-  }, [books, query, sort, language]);
+  }, [books, query, sort, language, activeScope]);
 
   const current = visible.find((b) => b.id === selected) ?? visible[0] ?? null;
   const index = current ? visible.indexOf(current) : -1;
+  const inspecting = !caseView && inspection !== null && inspection === (current?.id ?? "") && (empty || !listView);
 
   useEffect(() => {
     let dead = false;
@@ -140,9 +172,9 @@ export default function Library() {
           () => fileInput.current?.click(),
           () => setOpening(true),
         );
-        setReady(true);
+        setScene(shelf.current);
       } catch {
-        setListView(true);
+        setView("list");
         setError("3D недоступно в этом браузере (нужен WebGL).");
       }
     });
@@ -154,7 +186,7 @@ export default function Library() {
   }, [router]);
 
   useEffect(() => {
-    if (!ready || !shelf.current) return;
+    if (!ready || !shelf.current || caseView) return;
     shelf.current.setBooks(visible, current?.id ?? null, books?.length === 0);
     if (!current || listView) return;
     let active = true;
@@ -164,9 +196,19 @@ export default function Library() {
       }).catch(() => {});
     }, 180);
     return () => { active = false; clearTimeout(timer); };
-  }, [ready, visible, current, books, listView]);
+  }, [ready, visible, current, books, listView, caseView]);
 
   useEffect(() => shelf.current?.setLamp(lamp), [lamp, ready]);
+
+  useEffect(() => {
+    shelf.current?.setInspecting(inspecting);
+    if (inspecting) closeInspection.current?.focus({ preventScroll: true });
+  }, [inspecting, ready]);
+
+  const finishInspection = useCallback(() => {
+    setInspection(null);
+    requestAnimationFrame(() => inspectButton.current?.focus({ preventScroll: true }));
+  }, []);
 
   const open = useCallback(
     (id: string) => {
@@ -178,7 +220,19 @@ export default function Library() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (panel || opening || (e.target as HTMLElement).closest("input, textarea, select") || !visible.length) return;
+      if (panel || moveIds || caseView || opening || e.metaKey || e.altKey || e.ctrlKey) return;
+      if (inspecting) {
+        if (e.key === "Escape") finishInspection();
+        else if (e.key === "ArrowLeft") shelf.current?.rotate(-Math.PI / 6);
+        else if (e.key === "ArrowRight") shelf.current?.rotate(Math.PI / 6);
+        else if (e.key === "ArrowUp") shelf.current?.rotate(0, -.25);
+        else if (e.key === "ArrowDown") shelf.current?.rotate(0, .25);
+        else if (e.key === "Home") shelf.current?.resetRotation();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if ((e.target as HTMLElement).closest("input, textarea, select") || !visible.length) return;
       if (e.key === "Enter" && (e.target as HTMLElement).closest("button, a")) return;
       if (e.key === "ArrowRight") setSelected(visible[Math.min(index + 1, visible.length - 1)].id);
       if (e.key === "ArrowLeft") setSelected(visible[Math.max(index - 1, 0)].id);
@@ -186,7 +240,7 @@ export default function Library() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [visible, index, current, panel, open, opening]);
+  }, [visible, index, current, panel, open, opening, inspecting, finishInspection, caseView, moveIds]);
 
   const addFile = useCallback(
     async (file: File) => {
@@ -197,14 +251,28 @@ export default function Library() {
       const name = file.name.replace(/\.(pdf|epub|fb2|txt|cbz)$/i, "").replace(/_+/g, " ");
       setUpload({ name, p: 0 });
       try {
-        const doc = await openBook(new Uint8Array(await file.arrayBuffer()), format);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const sha256 = crypto.subtle ? await fingerprint(bytes) : undefined;
+        if (sha256) {
+          const match = await findByContent(await listBooks(), sha256, file.size);
+          if (match) {
+            if (match.archivedAt) await patchBook(match.id, { archivedAt: null });
+            await refresh();
+            setScope(null);
+            setQuery(null);
+            setSelected(match.id);
+            setView("book");
+            return;
+          }
+        }
+        const doc = await openBook(bytes, format);
         const pageCount = doc.numPages;
         const meta = doc.title;
         const title = meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name;
         const color = COVER_COLORS[hashString(title) % COVER_COLORS.length];
         let book: BookMeta;
         try {
-          book = await uploadBook(file, { title, author: doc.author ?? "", pageCount, color }, (p) =>
+          book = await uploadBook(file, { sha256, title, author: doc.author ?? "", pageCount, color, shelf: activeScope ?? "" }, (p) =>
             setUpload({ name: title, p }),
           );
           await rememberCover(book.id, doc);
@@ -215,6 +283,7 @@ export default function Library() {
         setSort("added");
         setSelected(book.id);
         setQuery(null);
+        setView("book");
       } catch (e) {
         const msg = (e as Error).message;
         setError(/password/i.test(msg) ? tr("PDF защищён паролем — снимите защиту и попробуйте снова.") : tr("Не удалось добавить книгу: {0}", tr(msg)));
@@ -222,7 +291,7 @@ export default function Library() {
         setUpload(null);
       }
     },
-    [refresh, tr],
+    [refresh, tr, activeScope],
   );
 
   const addDemo = async () => {
@@ -248,13 +317,33 @@ export default function Library() {
     await refresh();
   };
 
-  const empty = books !== null && books.length === 0;
+  const move = async (name: string) => {
+    if (moving || !moveIds) return;
+    setMoving(true);
+    setMoveError("");
+    const ids = moveIds.filter(id => (books?.find(b => b.id === id)?.shelf ?? "") !== name);
+    const failed = await moveBooks(ids, id => patchBook(id, { shelf: name }));
+    await refresh();
+    setMoving(false);
+    if (failed.length) {
+      setMoveIds(failed);
+      setMoveError(tr("Не удалось переместить книг: {0}. Повторите попытку.", failed.length));
+      return;
+    }
+    setMoveIds(null);
+    setSelected(moveIds[0]);
+    setScope(name);
+    setQuery(null);
+    setRevision(r => r + 1);
+  };
 
   return (
     <main
       className="library-room relative isolate flex h-dvh flex-col overflow-hidden bg-black"
-      style={{ "--room-image": 'url("' + basePath + '/cabinet.webp")' } as React.CSSProperties}
+      style={{ "--room-image": 'url("' + basePath + '/cabinet.webp")', "--case-wood": 'url("' + basePath + '/walnut.png")' } as React.CSSProperties}
       data-lit={lamp}
+      data-case={caseView}
+      data-inspecting={inspecting}
       data-opening={opening && !listView}
       data-dim={listView && !empty}
       onDragOver={(e) => {
@@ -266,13 +355,22 @@ export default function Library() {
         e.preventDefault();
         setDragging(false);
         const f = e.dataTransfer.files[0];
-        if (f) void addFile(f);
+        if (f) {
+          setInspection(null);
+          void addFile(f);
+        }
       }}
     >
       <div aria-hidden="true" className="cabinet-light" />
-      <header inert={opening} className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
+      <header inert={opening || inspecting} className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
         <div className="flex items-center gap-1">
-          <button className="icon-btn" data-on={listView} onClick={() => setListView((v) => !v)} aria-label={tr("Список")} title={tr("Список")}>
+          {ready && !empty && <button className="case-toggle" data-on={caseView} aria-pressed={caseView}
+            aria-label={tr("Полки")} title={tr("Книжный шкаф")} onClick={() => {
+              setView(caseView ? "book" : "case");
+              setSortOpen(false);
+              if (caseView && !current) { setScope(null); setQuery(null); }
+            }}><ShelvingUnit size={20} /><span>{tr("Полки")}</span></button>}
+          <button className="icon-btn" data-on={listView} onClick={() => setView(listView ? "book" : "list")} aria-label={tr("Список")} title={tr("Список")}>
             <List size={20} />
           </button>
           <button className="icon-btn" onClick={() => setQuery((q) => (q === null ? "" : null))} aria-label={tr("Поиск")} title={tr("Поиск")}>
@@ -312,6 +410,9 @@ export default function Library() {
         </div>
         <LanguageSwitch compact />
         <div className="flex items-center gap-1">
+          <button className="icon-btn" onClick={() => setPanel("notes")} aria-label={tr("Все пометки")} title={tr("Все пометки")}>
+            <NotebookTabs size={19} />
+          </button>
           <button className="icon-btn" onClick={() => setPanel("info")} aria-label={tr("О приложении")} title={tr("О приложении")}>
             <Info size={20} />
           </button>
@@ -341,13 +442,61 @@ export default function Library() {
 
       <div ref={host} className={`shelf-stage ${listView && !empty ? "invisible" : ""}`} />
 
-      {(!listView || empty) && <LampPull lit={lamp} onToggle={toggleLamp} />}
+      {caseView && <Bookcase key={revision} scene={scene} books={visible} names={names}
+        scope={activeScope} selected={selected} onScope={name => { setScope(name); setSelected(null); }}
+        onChoose={id => { setSelected(id); setView("book"); }} onMove={setMoveIds} />}
 
-      {!listView && current && (
-        <div key={current.id} className="shelf-caption">
+      {!caseView && !inspecting && (!listView || empty) && <LampPull lit={lamp} onToggle={toggleLamp} />}
+
+      {!caseView && !inspecting && !listView && current && (
+        <div key={current.id} className="shelf-caption" aria-live="polite">
           <h1 title={current.title}>{current.title}</h1>
-          <p>{[current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")].filter(Boolean).join("  ·  ")}</p>
+          <p>{[current.shelf, current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")].filter(Boolean).join("  ·  ")}</p>
+          {progress(current) > 0 && <div className="shelf-progress" aria-hidden="true">
+            <span style={{ width: Math.min(100, progress(current)) + "%" }} />
+          </div>}
         </div>
+      )}
+
+      {ready && !caseView && (empty || (!listView && current)) && !inspecting && (
+        <div className="shelf-rail" data-empty={empty} inert={opening}>
+          {visible.length > 1 && <>
+            <button className="icon-btn" disabled={index <= 0} onClick={() => setSelected(visible[index - 1].id)}
+              title={tr("Предыдущая книга")} aria-label={tr("Предыдущая книга")}><ChevronLeft size={20} /></button>
+            <span className="shelf-counter" aria-live="polite">
+              {index + 1} <span>/</span> {visible.length}
+            </span>
+            <button className="icon-btn" disabled={index >= visible.length - 1} onClick={() => setSelected(visible[index + 1].id)}
+              title={tr("Следующая книга")} aria-label={tr("Следующая книга")}><ChevronRight size={20} /></button>
+          </>}
+          <button className="inspect-trigger" ref={inspectButton} onClick={() => {
+            setSortOpen(false);
+            if (current) setSelected(current.id);
+            setInspection(current?.id ?? "");
+          }}>
+            <Rotate3D size={17} /> {tr("Осмотреть")}
+          </button>
+          {current && <button className="icon-btn" title={tr("Переместить на полку")} aria-label={tr("Переместить на полку")}
+            onClick={() => setMoveIds([current.id])}><FolderInput size={17} /></button>}
+        </div>
+      )}
+
+      {inspecting && (
+        <section className="shelf-inspection" aria-label={tr("Осмотр книги")}>
+          <h1>{current?.title ?? "Bookworm"}</h1>
+          <p>{tr("Вращайте книгу мышью, пальцем или стрелками")}</p>
+          <div className="shelf-actions shelf-buttons">
+            <button className="icon-btn" title={tr("Повернуть влево")} aria-label={tr("Повернуть влево")}
+              onClick={() => shelf.current?.rotate(-Math.PI / 4)}><ChevronLeft size={20} /></button>
+            <button className="icon-btn" title={tr("Показать обложку")} aria-label={tr("Показать обложку")}
+              onClick={() => shelf.current?.resetRotation()}><RotateCcw size={18} /></button>
+            <button className="icon-btn" title={tr("Повернуть вправо")} aria-label={tr("Повернуть вправо")}
+              onClick={() => shelf.current?.rotate(Math.PI / 4)}><ChevronRight size={20} /></button>
+            <button ref={closeInspection} className="binding-button" onClick={finishInspection}>
+              <X size={16} /> {tr("На полку")}
+            </button>
+          </div>
+        </section>
       )}
 
       {listView && !empty && (
@@ -374,7 +523,7 @@ export default function Library() {
         </ul>
       )}
 
-      {empty && (
+      {empty && !inspecting && (
         <section className="shelf-welcome rise">
           <div className="shelf-caption">
             <h1>{tr("Ваша книга в 3D")}</h1>
@@ -397,10 +546,10 @@ export default function Library() {
         </section>
       )}
 
-      {!listView && !empty && books !== null && !current && <p className="shelf-caption">{tr("Ничего не найдено")}</p>}
+      {!caseView && !listView && !empty && books !== null && !current && <p className="shelf-caption">{tr("Ничего не найдено")}</p>}
       {books === null && <p className="absolute inset-x-0 top-1/2 animate-pulse text-center text-white/40">{tr("Зажигаем лампу…")}</p>}
 
-      {!listView && current && (
+      {!caseView && !inspecting && !listView && current && (
         <footer
           inert={opening} className="shelf-actions shelf-buttons"
         >
@@ -416,6 +565,8 @@ export default function Library() {
         </footer>
       )}
 
+      {moveIds && <MoveDialog names={names} count={moveIds.length} busy={moving} error={moveError}
+        onClose={() => { setMoveIds(null); setMoveError(""); }} onSave={move} />}
       {dragging && (
         <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-[#c4a362] bg-black/70 font-['Playfair_Display'] text-3xl">
           {tr("Отпустите — переплетём")}
@@ -443,6 +594,7 @@ export default function Library() {
         </div>
       )}
 
+      {panel === "notes" && books && <Notebook books={books} archived={archived} refresh={refresh} onClose={() => setPanel(null)} />}
       {panel === "sync" && (isStatic ? <CloudDialog incoming={incoming} onClose={() => {
         if (cloud !== !!cloudCode()) location.reload();
         else { setPanel(null); setIncoming(""); void refresh(); }
@@ -480,7 +632,7 @@ export default function Library() {
       {panel === "delete" && current && (
         <Modal title={tr("Убрать с полки?")} onClose={() => setPanel(null)}>
           <p className="mb-5 text-sm text-white/65">
-            {tr("«{0}» будет удалена вместе с закладками и заметками {1}.", current.title, isStatic && !cloud ? tr("в этом браузере") : tr("на всех устройствах"))}
+            {cloud ? tr("«{0}» переместится в архив на всех устройствах. Вернуть книгу можно в разделе «Все пометки».", current.title) : tr("«{0}» будет удалена вместе с закладками и заметками {1}.", current.title, isStatic && !cloud ? tr("в этом браузере") : tr("на всех устройствах"))}
           </p>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setPanel(null)}>
@@ -494,7 +646,7 @@ export default function Library() {
                 await refresh();
               }}
             >
-              {tr("Удалить")}
+              {cloud ? tr("В архив") : tr("Удалить")}
             </button>
           </div>
         </Modal>

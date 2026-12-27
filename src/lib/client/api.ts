@@ -36,4 +36,9 @@ export const deleteBook = async (...args: Parameters<typeof server.deleteBook>) 
 export const saveAnnotation = async (...args: Parameters<typeof server.saveAnnotation>) => (await backend()).saveAnnotation(...args);
 export const removeAnnotation = async (...args: Parameters<typeof server.removeAnnotation>) => (await backend()).removeAnnotation(...args);
 export const uploadBook = async (...args: Parameters<typeof server.uploadBook>) => (await backend()).uploadBook(...args);
-export const downloadBook = async (...args: Parameters<typeof server.downloadBook>) => (await backend()).downloadBook(...args);
+export async function downloadBook(...args: Parameters<typeof server.downloadBook>) {
+  const bytes = await (await backend()).downloadBook(...args);
+  const [book] = args;
+  if (bytes.length !== book.size) throw new Error("Invalid book size");
+  return bytes;
+}

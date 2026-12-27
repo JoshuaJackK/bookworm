@@ -35,8 +35,10 @@ export async function POST(req: Request) {
     .insert(books)
     .values({
       owner,
+      sha256: typeof body.sha256 === "string" && /^[a-f0-9]{64}$/.test(body.sha256) ? body.sha256 : null,
       title,
       author: String(body?.author ?? "").trim().slice(0, 120),
+      shelf: typeof body.shelf === "string" ? body.shelf.trim().slice(0, 60) : "",
       pageCount,
       size,
       chunkCount: Math.ceil(size / CHUNK_SIZE),

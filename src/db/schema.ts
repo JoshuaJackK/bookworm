@@ -21,6 +21,8 @@ export const books = pgTable(
     owner: text("owner").notNull(),
     title: text("title").notNull(),
     author: text("author").notNull().default(""),
+    sha256: text("sha256"),
+    shelf: text("shelf").notNull().default(""),
     pageCount: integer("page_count").notNull(),
     size: integer("size").notNull(),
     chunkCount: integer("chunk_count").notNull(),
@@ -49,7 +51,7 @@ export const bookChunks = pgTable(
 export const annotations = pgTable(
   "annotations",
   {
-    id: uuid("id").primaryKey(),
+    id: uuid("id").notNull(),
     bookId: uuid("book_id")
       .notNull()
       .references(() => books.id, { onDelete: "cascade" }),
@@ -57,10 +59,11 @@ export const annotations = pgTable(
     type: text("type").notNull(),
     color: text("color").notNull(),
     data: jsonb("data").notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index("annotations_book_idx").on(t.bookId)],
+  (t) => [primaryKey({ columns: [t.bookId, t.id] }), index("annotations_book_idx").on(t.bookId)],
 );
 
 export const settings = pgTable("settings", {

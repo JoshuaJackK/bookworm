@@ -20,6 +20,10 @@ service cloud.firestore {
         match /marks/{mark} {
           allow get, list, delete: if existsVault();
           allow create, update: if existsVault() && encrypted(240000);
+          match /history/{revision} {
+            allow get, list: if existsVault();
+            allow create: if existsVault() && encrypted(240000);
+          }
         }
         match /chunks/{part} {
           allow get, delete: if existsVault();

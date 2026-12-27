@@ -33,6 +33,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
   if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 240);
   if (typeof body.author === "string") patch.author = body.author.trim().slice(0, 120);
+  if (typeof body.shelf === "string") patch.shelf = body.shelf.trim().slice(0, 60);
   if (/^#[0-9a-f]{6}$/i.test(body.color)) patch.color = body.color;
   if (body.lastOpenedAt) patch.lastOpenedAt = new Date();
   if (Number.isInteger(body.lastPage)) {

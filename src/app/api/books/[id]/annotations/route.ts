@@ -1,6 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { annotations } from "@/db/schema";
+import { resolveWrite } from "@/lib/client/conflicts";
+import type { Annotation } from "@/lib/types";
+import { annotations, books } from "@/db/schema";
 import { fail, findBook, isUuid, ownerFrom } from "@/lib/server/owner";
 import { ANNOTATION_TYPES } from "@/lib/types";
 
@@ -33,14 +35,27 @@ export async function PUT(req: Request, ctx: Ctx) {
     return fail(400, "Некорректная заметка");
 
   const db = await getDb();
-  await db
-    .insert(annotations)
-    .values({ id: a.id, bookId: book.id, page: a.page, type: a.type, color: a.color, data: a.data })
-    .onConflictDoUpdate({
-      target: annotations.id,
-      set: { color: a.color, data: a.data, updatedAt: new Date() },
-      setWhere: sql`${annotations.bookId} = ${book.id}`,
-    });
+  const updatedAt = new Date(a.updatedAt ?? Date.now());
+  const createdAt = new Date(a.createdAt ?? updatedAt);
+  const deletedAt = a.deletedAt ? new Date(a.deletedAt) : null;
+  if (![updatedAt, createdAt, deletedAt ?? updatedAt].every(d => Number.isFinite(d.getTime())))
+    return fail(400, "Некорректная заметка");
+  await db.transaction(async tx => {
+    // Lock the parent as well, so two first writes to the same mark cannot race.
+    await tx.select({ id: books.id }).from(books).where(eq(books.id, book.id)).for("update");
+    const where = and(eq(annotations.id, a.id), eq(annotations.bookId, book.id));
+    const [row] = await tx.select().from(annotations).where(where);
+    const old: Annotation | undefined = row && JSON.parse(JSON.stringify(row));
+    const action = resolveWrite(old, a, Array.isArray(a.bases) ? a.bases : []);
+    if (action === "skip") return;
+    if (row && action === "write") {
+      await tx.update(annotations).set({ color: a.color, data: a.data, updatedAt, deletedAt }).where(where);
+    } else {
+      await tx.insert(annotations).values({ createdAt, updatedAt, deletedAt,
+        id: row ? crypto.randomUUID() : a.id, bookId: book.id,
+        page: a.page, type: a.type, color: a.color, data: a.data });
+    }
+  });
   return Response.json({ ok: true });
 }
 
@@ -50,6 +65,6 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const aid = new URL(req.url).searchParams.get("aid") ?? "";
   if (!isUuid(aid)) return fail(400, "Неверный идентификатор");
   const db = await getDb();
-  await db.delete(annotations).where(and(eq(annotations.id, aid), eq(annotations.bookId, book.id)));
+  await db.update(annotations).set({ deletedAt: new Date(), updatedAt: new Date() }).where(and(eq(annotations.id, aid), eq(annotations.bookId, book.id)));
   return Response.json({ ok: true });
 }

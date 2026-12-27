@@ -5,6 +5,10 @@ export interface BookMeta {
   id: string;
   title: string;
   author: string;
+  /** Older libraries and books on the main shelf have no assigned name. */
+  shelf?: string;
+  sha256?: string | null;
+  archivedAt?: string | null;
   pageCount: number;
   size: number;
   chunkCount: number;
@@ -35,6 +39,8 @@ export interface AnnotationData {
   y?: number;
   text?: string;
   quote?: string;
+  prefix?: string;
+  suffix?: string;
   wordRange?: [number, number];
   label?: string;
 }
@@ -45,5 +51,7 @@ export interface Annotation {
   type: AnnotationType;
   color: string;
   data: AnnotationData;
+  updatedAt?: string;
+  deletedAt?: string | null;
   createdAt: string;
 }

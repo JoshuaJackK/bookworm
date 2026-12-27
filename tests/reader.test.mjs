@@ -1,3 +1,5 @@
+import { resolveWrite } from "../src/lib/client/conflicts.ts";
+import { textAnchor } from "../src/lib/client/pdf.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
@@ -107,14 +109,14 @@ const marks = Object.entries({
   pen: { points: [[.1,.1],[.2,.2]], width: .01 }, pencil: { points: [[0,0]] },
   underline: { rects: [[0,.1,.3,.1]] }, highlight: { rects: [[.2,.2,.2,.2]], quote: "Hi" },
 }).map(([type, data]) => ({ type, data, color: "#bb1122", page: 3, id: crypto.randomUUID(), createdAt: new Date().toISOString() }));
-const copy = backup(book, hash, 12, marks);
+const copy = await backup(book, hash, 12, marks);
 
 test("round-trip every mark type, reimport after rename and preserve conflicts", async () => {
   const raw = JSON.stringify(copy);
-  assert.deepEqual(await restore(raw, book, hash, []), { additions: marks, page: 12, conflicts: 0 });
+  assert.deepEqual(await restore(raw, book, hash, []), { additions: copy.annotations, page: 12, conflicts: 0 });
   const other = { ...book, id: crypto.randomUUID(), title: "Renamed" };
   const { additions } = await restore(raw, other, hash, []);
-  assert.notEqual(additions[0].id, marks[0].id);
+  assert.equal(additions[0].id, marks[0].id);
   additions[0].color = "#000000";
   assert.deepEqual(await restore(raw, other, hash, additions), { additions: [], page: 12, conflicts: 1 });
 });
@@ -136,4 +138,36 @@ test("focus follows the chosen column, a raster figure, or the tap on a blank pa
   assert.equal(figure.height, .25);
   assert.equal(figure.x, .3);
   assert.equal(regionAt([], undefined, .23, .7).x, .23);
+});
+
+test("a second device cannot erase a concurrent edit or overwrite it on retry", () => {
+  const base = copy.annotations[1];
+  const a = { ...base, updatedAt: "2030-01-01T00:00:01Z", data: { ...base.data, text: "A" } };
+  const b = { ...a, data: { ...base.data, text: "B" } };
+  const remove = { ...base, deletedAt: "2030-01-01T00:00:02Z", updatedAt: "2030-01-01T00:00:02Z" };
+  assert.equal(resolveWrite(base, a, [base.updatedAt]), "write");
+  assert.equal(resolveWrite(a, b, [base.updatedAt]), "copy");
+  assert.equal(resolveWrite(a, remove, [base.updatedAt]), "skip");
+  assert.equal(resolveWrite(remove, b, [base.updatedAt]), "copy");
+  assert.equal(resolveWrite(a, a, [base.updatedAt]), "skip");
+  assert.equal(resolveWrite(a, remove, [a.updatedAt]), "write");
+});
+
+test("checksum catches valid-looking edits, legacy files still load, tombstones never delete on import", async () => {
+  await assert.rejects(restore(JSON.stringify({ ...copy, page: 11 }), book, hash, []));
+  const legacy = { format: "bookworm", version: 1, title: book.title, bookId: book.id,
+    pageCount: 20, page: 12, sha256: hash, annotations: marks };
+  assert.deepEqual((await restore(JSON.stringify(legacy), book, hash, [])).additions, copy.annotations);
+  const deleted = { ...marks[0], deletedAt: new Date().toISOString() };
+  const raw = JSON.stringify(await backup(book, hash, 2, [deleted]));
+  assert.deepEqual(await restore(raw, book, hash, marks), { additions: [], page: 2, conflicts: 1 });
+  assert.equal((await restore(raw, book, hash, [])).additions[0].deletedAt, deleted.deletedAt);
+  for (const invalid of [[marks[0], marks[0]], [{ ...marks[1], data: { x: 9, y: 1, text: "x" } }]]) {
+    await assert.rejects(restore(JSON.stringify(await backup(book, hash, 1, invalid)), book, hash, []));
+  }
+});
+
+test("reverse selections preserve surrounding text", () => {
+  assert.deepEqual(textAnchor("before a b after".split(" ").map(t => ({ t })), 2, 1),
+    { prefix: "before", quote: "a b", suffix: "after" });
 });

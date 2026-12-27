@@ -77,6 +77,15 @@ export function rectsForRange(words: Word[], a: number, b: number): Rect[] {
   return rects;
 }
 
+export function textAnchor(words: Word[], a: number, b: number) {
+  const start = Math.min(a, b), end = Math.max(a, b) + 1;
+  return {
+    quote: quoteForRange(words, a, b),
+    prefix: words.slice(Math.max(0, start - 12), start).map(w => w.t).join(" "),
+    suffix: words.slice(end, end + 12).map(w => w.t).join(" "),
+  };
+}
+
 export const quoteForRange = (words: Word[], a: number, b: number) =>
   words
     .slice(Math.min(a, b), Math.max(a, b) + 1)

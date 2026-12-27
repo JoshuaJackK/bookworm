@@ -79,8 +79,8 @@ export const patchBook = (id: string, patch: Record<string, unknown>) =>
 
 export const deleteBook = (id: string) => call(`/api/books/${id}`, { method: "DELETE" });
 
-export const saveAnnotation = (bookId: string, a: Annotation) =>
-  call(`/api/books/${bookId}/annotations`, json("PUT", a));
+export const saveAnnotation = (bookId: string, a: Annotation, bases?: string[]) =>
+  call(`/api/books/${bookId}/annotations`, json("PUT", { ...a, bases }));
 
 export const removeAnnotation = (bookId: string, id: string) =>
   call(`/api/books/${bookId}/annotations?aid=${id}`, { method: "DELETE" });
@@ -92,7 +92,7 @@ export const storeSettings = (s: Settings) => call("/api/settings", json("PUT", 
 
 export async function uploadBook(
   file: Blob,
-  meta: { title: string; author: string; pageCount: number; color: string },
+  meta: Pick<BookMeta, "title" | "author" | "pageCount" | "color" | "shelf" | "sha256">,
   onProgress: (p: number) => void,
 ) {
   const { book } = await call<{ book: BookMeta }>("/api/books", json("POST", { ...meta, size: file.size }));

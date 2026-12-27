@@ -5,21 +5,45 @@ export async function fingerprint(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function backup(book: BookMeta, sha256: string, page: number, annotations: Annotation[]) {
-  return { format: "bookworm", version: 1, bookId: book.id, title: book.title,
-    sha256, pageCount: book.pageCount, page, annotations };
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+}
+const checksum = (value: unknown) => fingerprint(new TextEncoder().encode(canonical(value)));
+
+export function portable(a: Annotation): Annotation {
+  const { id, page, type, color, data, createdAt, updatedAt = createdAt, deletedAt = null } = a;
+  return { id, page, type, color, data, createdAt, updatedAt, deletedAt };
+}
+
+export async function backup(book: BookMeta, sha256: string, page: number, annotations: Annotation[]) {
+  const payload = { format: "bookworm", schemaVersion: 2, bookId: book.id, title: book.title,
+    author: book.author ?? "", sha256, pageCount: book.pageCount, page, annotations: annotations.map(portable) };
+  return { ...payload, checksum: await checksum(payload) };
+}
+
+export async function downloadBackup(book: BookMeta, hash: string, page: number, marks: Annotation[]) {
+  const data = await backup(book, hash, page, marks);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+  link.download = book.title.slice(0, 60) + ".bookworm.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const coordinate = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
 const pageOK = (n: number, count: number) => Number.isInteger(n) && n >= 1 && n <= count;
-function valid(a: Annotation, count: number) {
+export function valid(a: Annotation, count: number) {
   if (!a || typeof a.id !== "string" || !uuid.test(a.id) || !pageOK(a.page, count) ||
     typeof a.color !== "string" || !/^#[\da-f]{6}$/i.test(a.color) ||
     typeof a.createdAt !== "string" || !Number.isFinite(Date.parse(a.createdAt))) return false;
+  for (const stamp of [a.updatedAt, a.deletedAt]) {
+    if (stamp != null && (typeof stamp !== "string" || !Number.isFinite(Date.parse(stamp)))) return false;
+  }
   const d = a.data;
   if (!d || typeof d !== "object" || Array.isArray(d) || JSON.stringify(d).length > 200000) return false;
-  if (![d.label, d.quote, d.text].every(v => v === undefined || typeof v === "string") ||
+  if (![d.label, d.quote, d.text, d.prefix, d.suffix].every(v => v === undefined || typeof v === "string") ||
       ![d.x, d.y, d.width].every(v => v === undefined || coordinate(v))) return false;
   if (d.wordRange !== undefined && !(Array.isArray(d.wordRange) && d.wordRange.length === 2 &&
       d.wordRange.every(n => Number.isSafeInteger(n) && n >= 0))) return false;
@@ -38,30 +62,40 @@ function valid(a: Annotation, count: number) {
   }
 }
 
-// Include the destination book because the SQL backend uses globally unique mark IDs.
-async function destinationId(book: string, id: string) {
-  const h = await fingerprint(new TextEncoder().encode(book + "/" + id));
-  return [h.slice(0,8), h.slice(8,12), "4" + h.slice(13,16), "a" + h.slice(17,20), h.slice(20,32)].join("-");
+export async function parseBackup(raw: string) {
+  const { checksum: expected, ...data } = JSON.parse(raw);
+  const legacy = data.version === 1 && data.schemaVersion === undefined && expected === undefined;
+  if (!legacy && (data.schemaVersion !== 2 || data.version !== undefined || expected !== await checksum(data)))
+    throw new Error("Invalid checksum or version");
+  if (data.format !== "bookworm" || typeof data.title !== "string" ||
+      typeof data.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(data.sha256) ||
+      !Number.isSafeInteger(data.pageCount) || !pageOK(data.page, data.pageCount) ||
+      typeof data.bookId !== "string" || !uuid.test(data.bookId) || !Array.isArray(data.annotations) ||
+      !data.annotations.every((a: Annotation) => valid(a, data.pageCount) &&
+        (legacy || (typeof a.updatedAt === "string" && (a.deletedAt === null || typeof a.deletedAt === "string")))))
+    throw new Error("Invalid backup");
+  const marks: Annotation[] = data.annotations.map(portable);
+  if (new Set(marks.map(a => a.id.toLowerCase())).size !== marks.length) throw new Error("Duplicate ID");
+  return { hash: data.sha256 as string, count: data.pageCount as number, page: data.page as number,
+    title: data.title as string, author: typeof data.author === "string" ? data.author : "", marks, legacy };
 }
 
-export async function restore(raw: string, book: BookMeta, hash: string, existing: Annotation[]) {
-  const data = JSON.parse(raw);
-  if (data?.format !== "bookworm" || data.version !== 1 || !hash || data.sha256 !== hash ||
-      data.pageCount !== book.pageCount || !pageOK(data.page, book.pageCount) ||
-      typeof data.bookId !== "string" || !uuid.test(data.bookId) || !Array.isArray(data.annotations) ||
-      !data.annotations.every((a: Annotation) => valid(a, book.pageCount))) throw new Error("Invalid backup");
-  const ids = new Set<string>();
+export function planRestore(data: Awaited<ReturnType<typeof parseBackup>>, book: BookMeta, hash: string,
+  existing: Annotation[], allowDifferentEdition = false) {
+  if (!hash || (!allowDifferentEdition && data.hash !== hash) || data.count !== book.pageCount)
+    throw new Error("Different edition");
   const known = new Map(existing.map(a => [a.id, a]));
   const additions: Annotation[] = [];
   let conflicts = 0;
-  for (const a of data.annotations as Annotation[]) {
-    if (ids.has(a.id)) throw new Error("Duplicate ID");
-    ids.add(a.id);
-    const id = data.bookId === book.id ? a.id : await destinationId(book.id, a.id);
-    const old = known.get(id);
-    if (!old) additions.push({ ...a, id });
+  for (const a of data.marks) {
+    const old = known.get(a.id);
+    if (!old) additions.push(a);
     else if (old.color !== a.color || old.page !== a.page || old.type !== a.type ||
-      JSON.stringify(old.data) !== JSON.stringify(a.data)) conflicts++;
+      !!old.deletedAt !== !!a.deletedAt || canonical(old.data) !== canonical(a.data)) conflicts++;
   }
-  return { additions, conflicts, page: data.page as number };
+  return { additions, conflicts, page: data.page };
+}
+
+export async function restore(raw: string, book: BookMeta, hash: string, existing: Annotation[]) {
+  return planRestore(await parseBackup(raw), book, hash, existing);
 }

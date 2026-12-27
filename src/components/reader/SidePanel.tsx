@@ -1,6 +1,7 @@
 "use client";
 
 import { useLanguage } from "@/lib/client/i18n";
+import { KIND } from "@/lib/client/markLabels";
 import { Download, Pin, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
@@ -16,15 +17,6 @@ interface Result {
   after: string;
   rects: Rect[];
 }
-
-const KIND: Record<Annotation["type"], string> = {
-  highlight: "Выделение",
-  underline: "Подчёркивание",
-  pen: "Рисунок пером",
-  pencil: "Карандаш",
-  note: "Заметка",
-  bookmark: "Закладка",
-};
 
 function Search({ store, onJump }: { store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
   const { tr } = useLanguage();
@@ -247,7 +239,7 @@ export default function SidePanel({
                 input.click();
               }}>{tr("Загрузить JSON")}</button>
             </div>
-            <p className="mb-3 text-xs text-white/60">{tr("JSON содержит позицию и пометки без шифрования. Сохраните книгу отдельно.")}</p>
+            <p className="mb-3 text-xs text-white/60">{tr("JSON содержит позицию и пометки без шифрования. Сохраните книгу отдельно.")} {tr("В копию входят и удалённые пометки.")}</p>
             {annotations.length > 0 && (
               <button className="btn-ghost mb-3 flex w-full items-center justify-center gap-2 text-sm" onClick={exportNotes}>
                 <Download size={15} /> {tr("Выгрузить конспект")}

@@ -16,11 +16,8 @@ const base = "http://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 
-async function check(ext, buffer) {
-  if (process.env.BOOKWORM_TEST_FORMAT && process.env.BOOKWORM_TEST_FORMAT !== ext) return;
-  console.log("Checking", ext);
+async function openLibrary(errors) {
   const page = await browser.newPage({ deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 } });
-  const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.setDefaultTimeout(90000);
   await page.route("**/*", async route => {
@@ -31,14 +28,48 @@ async function check(ext, buffer) {
     if (!body) return route.fulfill({ status: 404 });
     return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
   });
+  await page.addInitScript(() => localStorage.setItem("bookworm.language", "ru"));
   await page.goto(base);
   await page.getByText("Поставить на полку демо-книгу").waitFor();
+  return page;
+}
+
+async function check(ext, buffer) {
+  if (process.env.BOOKWORM_TEST_FORMAT && process.env.BOOKWORM_TEST_FORMAT !== ext) return;
+  console.log("Checking", ext);
+  const errors = [];
+  const page = await openLibrary(errors);
+  if (ext === "epub") {
+    await page.locator("input[type=file]").first().setInputFiles({
+      name: "Соседняя книга.txt", mimeType: "text/plain", buffer: Buffer.from(text),
+    });
+    await page.getByText("Открыть книгу").waitFor();
+  }
   await page.locator("input[type=file]").first().setInputFiles({
     name: "Sample." + ext, mimeType: "application/octet-stream", buffer,
   });
   await page.getByText("Открыть книгу").waitFor();
   if (ext === "epub") {
     await page.getByText("Этюды", { exact: true }).first().waitFor();
+    const title = page.locator(".shelf-caption h1");
+    const swipe = async () => {
+      await page.mouse.move(450, 265);
+      await page.mouse.down();
+      await page.mouse.move(300, 295, { steps: 6 });
+      await page.mouse.up();
+    };
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await swipe();
+    await page.getByRole("button", { name: "Предыдущая книга" }).click();
+    await page.getByRole("button", { name: "Осмотреть" }).click();
+    await page.locator(".library-room[data-inspecting=true]").waitFor();
+    await swipe();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("button", { name: "Показать обложку" }).click();
+    await page.keyboard.press("Escape");
+    await title.waitFor();
+    assert.equal(await title.innerText(), "Этюды");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const lamp = page.getByLabel("Лампа", { exact: true });
     const chain = await page.locator(".lamp-pull svg").boundingBox();
     assert.ok(chain);
@@ -93,21 +124,41 @@ async function check(ext, buffer) {
     const copy = await save();
     assert.equal(copy.data.annotations.length, 1);
     assert.equal(copy.data.annotations[0].type, "bookmark");
+    assert.equal(copy.data.schemaVersion, 2);
     await page.keyboard.press("b");
-    assert.equal((await save()).data.annotations.length, 0);
+    assert.ok((await save()).data.annotations[0].deletedAt);
+    await page.keyboard.press("Control+z");
+    assert.equal((await save()).data.annotations[0].deletedAt, null);
     for (let i = 0; i < 2; i++) {
       const chooser = page.waitForEvent("filechooser");
       await page.getByText("Загрузить JSON").click();
       page.once("dialog", dialog => dialog.accept());
       await (await chooser).setFiles(copy.path);
-      await page.getByText("Добавлено пометок: " + (1 - i)).waitFor();
-      assert.deepEqual((await save()).data.annotations, copy.data.annotations);
+      await page.getByText("Добавлено пометок: " + 0).waitFor();
+      assert.equal((await save()).data.annotations[0].id, copy.data.annotations[0].id);
     }
-    console.log("JSON export, restore and repeat import OK");
+    const second = await openLibrary(errors);
+    await second.locator("input[type=file]").first().setInputFiles({
+      name: "Another name.pdf", mimeType: "application/pdf", buffer,
+    });
+    await second.getByText("Открыть книгу").waitFor();
+    await second.getByRole("button", { name: "Все пометки" }).click();
+    second.once("dialog", d => d.accept());
+    await second.locator("div[role=dialog] input[type=file]").setInputFiles(copy.path);
+    await second.getByLabel("Оглавление и заметки", { exact: true }).click();
+    await second.getByRole("button", { name: "Заметки", exact: true }).click();
+    const exported = second.waitForEvent("download");
+    await second.getByText("Сохранить JSON").click();
+    const roundTrip = JSON.parse(await readFile(await (await exported).path(), "utf8"));
+    assert.notEqual(roundTrip.bookId, copy.data.bookId);
+    assert.equal(roundTrip.sha256, copy.data.sha256);
+    assert.deepEqual(roundTrip.annotations, copy.data.annotations);
+    await second.close();
+    console.log("JSON round-trip across two isolated browser libraries and repeat import OK");
     // Keep the journal available while the main store rejects writes.
     await page.evaluate(() => {
-      const remove = IDBObjectStore.prototype.delete;
-      IDBObjectStore.prototype.delete = function (...args) {
+      const remove = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
         if (this.name === "marks") throw new Error("Simulated write failure");
         return remove.apply(this, args);
       };
@@ -116,13 +167,13 @@ async function check(ext, buffer) {
     await page.getByText("Повторить запись").waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await frames(6);
-    assert.equal((await save()).data.annotations.length, 0);
+    assert.ok((await save()).data.annotations[0].deletedAt);
     page.once("dialog", dialog => dialog.accept());
     await page.reload();
     await ready();
     await page.getByLabel("Оглавление и заметки", { exact: true }).click();
     await page.getByRole("button", { name: "Заметки", exact: true }).click();
-    assert.equal((await save()).data.annotations.length, 0);
+    assert.ok((await save()).data.annotations[0].deletedAt);
     console.log("Failed deletion survives a snapshot and reload");
     await page.keyboard.press("Escape");
     await Promise.all([frames(48), page.waitForTimeout(2400)]);
@@ -132,6 +183,23 @@ async function check(ext, buffer) {
     await Promise.all([frames(28), page.waitForTimeout(1800)]);
     assert.equal(await count.innerText(), "2–3");
     console.log("Double-click and Escape preserve the spread");
+    const single = page.getByRole("dialog", { name: "Одна страница" });
+    const sheetButton = page.getByRole("button", { name: "Одна страница" });
+    await sheetButton.click();
+    await single.locator("canvas").waitFor();
+    await page.keyboard.press("ArrowRight");
+    await single.getByText(/^3 \/ /).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await single.locator("canvas").waitFor();
+    await page.keyboard.press("Equal");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(() => document.querySelector("dialog[open] [tabindex]")?.scrollTop > 0);
+    await page.keyboard.press("Escape");
+    await single.waitFor({ state: "hidden" });
+    await sheetButton.click();
+    await single.getByText("125%").waitFor();
+    await page.keyboard.press("Escape");
+    console.log("Single page, scrolling, turns, zoom and Escape OK");
     page.setDefaultTimeout(15000);
     const dialog = page.getByRole("dialog", { name: "Закреплено · стр. 2" });
     const peek = page.getByLabel("Посмотреть стр. 2 (Q)", { exact: true });
@@ -185,6 +253,24 @@ async function check(ext, buffer) {
     await dialog.getByText("Открепить", { exact: true }).click();
     await page.getByLabel("Закрепить страницу (F)").waitFor();
     console.log("Hold, zoom, blur, reading mode, reload, jump, return and unpin OK");
+    await page.waitForTimeout(700);
+    await page.goto(base);
+    await page.getByText("Продолжить чтение").waitFor();
+    await page.locator("input[type=file]").first().setInputFiles({
+      name: "Renamed.pdf", mimeType: "application/pdf", buffer,
+    });
+    await page.getByRole("button", { name: "Все пометки" }).click();
+    const notebook = page.getByRole("dialog", { name: "Все пометки" });
+    await notebook.getByText("Корзина").click();
+    await notebook.getByRole("button", { name: "Восстановить" }).click();
+    await notebook.getByRole("button", { name: "Все пометки" }).click();
+    await notebook.getByText("Закладка · стр. 2").waitFor();
+    page.once("dialog", d => d.accept());
+    await notebook.locator("input[type=file]").setInputFiles(copy.path);
+    await ready();
+    await page.getByRole("button", { name: "Вернуться, где я читал", exact: false }).click();
+    await page.getByText("4–5", { exact: true }).waitFor();
+    console.log("Notebook, trash recovery, renamed book, JSON import and return OK");
   }
   assert.deepEqual(errors, []);
   console.log(ext, "import, turn, reload OK");

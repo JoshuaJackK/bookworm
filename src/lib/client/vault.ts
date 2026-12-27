@@ -1,10 +1,12 @@
 import { initializeApp, getApps } from "firebase/app";
 import {
-  Bytes, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot,
-  runTransaction, setDoc, writeBatch, type DocumentSnapshot, type DocumentReference,
+  Bytes, collection, doc, getDoc, getDocs, getFirestore, onSnapshot,
+  runTransaction, setDoc, type DocumentSnapshot, type DocumentReference,
 } from "firebase/firestore";
 import config from "./firebase-config.json";
 import type { Annotation, BookMeta } from "../types";
+import { resolveWrite } from "./conflicts";
+import { fingerprint, valid } from "./backup";
 import * as local from "./browser";
 
 const db = getFirestore(getApps().find(app => app.name === "bookworm") ?? initializeApp(config, "bookworm"));
@@ -59,8 +61,28 @@ async function open(code: string) {
     const annotations = await Promise.all(notes.docs.map(read<Annotation>));
     return { book, annotations: annotations.sort((a,b) => a.createdAt.localeCompare(b.createdAt)) };
   }
-  const saveAnnotation = (id: string, a: Annotation) => put(doc(marks(id), a.id), a);
-  const removeAnnotation = (id: string, aid: string) => deleteDoc(doc(marks(id), aid));
+  async function saveAnnotation(id: string, a: Annotation, bases?: string[]) {
+    const target = doc(marks(id), a.id);
+    await runTransaction(db, async tx => {
+      const snap = await tx.get(target);
+      const old = snap.exists() ? await read<Annotation>(snap) : undefined;
+      const action = resolveWrite(old, a, bases);
+      if (action === "skip") return;
+      if (action === "copy") {
+        const copy = { ...a, id: crypto.randomUUID() };
+        const dest = doc(marks(id), copy.id);
+        tx.set(dest, await seal(dest, copy));
+        return;
+      }
+      if (old) {
+        const revision = doc(collection(target, "history"));
+        tx.set(revision, await seal(revision, old));
+      }
+      tx.set(target, await seal(target, a));
+    });
+  }
+  // Old journal entries lack a base revision. Never replay a blind cloud deletion.
+  const removeAnnotation = async () => {};
   const patchBook = (id: string, patch: Record<string, unknown>) => runTransaction(db, async tx => {
     const target = ref(id);
     const old = await read<BookMeta>(await tx.get(target));
@@ -79,10 +101,15 @@ async function open(code: string) {
       }));
     }
   }
-  async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color">,
+  async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
     progress: Progress, annotations: Annotation[] = []) {
-    const book: BookMeta = { id: crypto.randomUUID(), lastPage: 1, lastDevice: "", lastOpenedAt: null,
-      createdAt: new Date().toISOString(), ...meta, size: file.size, chunkCount: Math.ceil(file.size / size) };
+    if (!file.size || !Number.isSafeInteger(meta.pageCount) || meta.pageCount < 1 ||
+        !annotations.every(a => valid(a, meta.pageCount))) throw new Error("Invalid local book");
+    const sha256 = await fingerprint(new Uint8Array(await file.arrayBuffer()));
+    if (meta.sha256 && meta.sha256 !== sha256) throw new Error("Invalid local file");
+    const book: BookMeta = { lastPage: 1, lastDevice: "", lastOpenedAt: null,
+      createdAt: new Date().toISOString(), ...meta, id: crypto.randomUUID(), sha256,
+      size: file.size, chunkCount: Math.ceil(file.size / size) };
     await transfer(book.chunkCount, progress, async i => {
       await put(chunk(book.id, i), await file.slice(i*size, (i+1)*size).arrayBuffer());
     });
@@ -91,32 +118,30 @@ async function open(code: string) {
     await put(ref(book.id), book);
     return book;
   }
-  async function importLocal(progress: Progress) {
-    const known = new Set((await listBooks()).map(b => b.id));
-    const missing = (await local.listBooks()).filter(b => !known.has(b.id));
+  async function importLocal(progress: Progress, source: Pick<typeof local, "listBooks" | "getBook" | "downloadBook"> = local) {
+    const known = await listBooks();
+    const before = known.length;
+    const missing = (await source.listBooks()).filter(b => !known.some(k => k.id === b.id || (b.sha256 && b.sha256 === k.sha256)));
     for (const [i, book] of missing.entries()) {
-      const { annotations } = await local.getBook(book.id);
-      const bytes = await local.downloadBook(book, () => {});
-      await uploadBook(new Blob([bytes]), book, p => progress((i+p)/missing.length), annotations);
+      const { annotations } = await source.getBook(book.id);
+      const bytes = await source.downloadBook(book, () => {});
+      if (bytes.length !== book.size) throw new Error("Invalid local size");
+      const sha256 = await fingerprint(bytes);
+      if (known.some(k => k.sha256 === sha256)) continue;
+      known.push(await uploadBook(new Blob([bytes]), book, p => progress((i+p)/missing.length), annotations));
     }
-    return missing.length;
+    return known.length - before;
   }
   async function downloadBook(book: BookMeta, progress: Progress) {
     const bytes = new Uint8Array(book.size);
     await transfer(book.chunkCount, progress, async i => {
       bytes.set(new Uint8Array(await unpack(await getDoc(chunk(book.id, i)))), i*size);
     });
+    if (book.sha256 && await fingerprint(bytes) !== book.sha256) throw new Error("Invalid cloud file");
     return bytes;
   }
   async function deleteBook(id: string) {
-    const { book, annotations } = await getBook(id);
-    const deletions = [...annotations.map(a => doc(marks(id), a.id)),
-      ...Array.from({length: book.chunkCount}, (_, i) => chunk(id, i)), ref(id)];
-    while (deletions.length) {
-      const batch = writeBatch(db);
-      for (const target of deletions.splice(0, 400)) batch.delete(target);
-      await batch.commit();
-    }
+    await patchBook(id, { archivedAt: new Date().toISOString() });
   }
   function watch(id: string | null, notify: () => void, error: () => void) {
     let timer: ReturnType<typeof setTimeout>;
