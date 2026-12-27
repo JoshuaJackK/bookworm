@@ -9,7 +9,7 @@
 
 Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book you can open, leaf through, and annotate. The page bends where you pick it up, the stack shifts as you read, and a ribbon marks your place.
 
-**[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
+**[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Roadmap](#roadmap) · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
 [Tom’s Hardware covered Bookworm](https://www.tomshardware.com/software/applications/open-source-web-app-turns-pdfs-and-epubs-into-3d-books-you-can-leaf-through-in-a-browser-bookworm-supports-annotations-bookmarks-and-encrypted-multi-device-sync) on December 27, 2026. Andrew Heinzman explores the page turns, lighting, reading shortcuts and options for syncing across devices.
 
@@ -219,6 +219,15 @@ The cloud shelf is separate from the browser shelf. Import copies missing book I
 | Self-hosted server | PostgreSQL via `DATABASE_URL` | Devices linked with the same library code |
 
 By default the hosted reader keeps books in the browser. Cloud storage is opt-in. Keep the original files. Clearing site data, using a temporary profile, or running out of browser storage can remove local books.
+
+## Roadmap
+
+These four improvements are planned. Protecting local libraries is the first priority.
+
+1. **Protect your library.** Show how much browser storage the library uses and how much space remains. Offer a persistent storage request where supported, and warn readers that clearing site data can erase local books. Show the date of the last [full library backup](#full-library-backup) and remind readers when it’s time to make another.
+2. **Read offline.** Make Bookworm installable as a progressive web app (PWA) that opens without an internet connection. Let readers download selected cloud books and automatically sync progress and annotations when they reconnect.
+3. **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
+4. **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
 
