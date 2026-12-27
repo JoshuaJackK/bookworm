@@ -116,8 +116,7 @@ export class BookScene {
   private rightFold = new THREE.Vector4(1, 0, 0, 0);
   private liftTarget = 0;
   private liftVelocity = 0;
-  private flags = new THREE.Group();
-  private bookmarks: Annotation[] = [];
+  private tabRails = new Map<-1 | 1, HTMLElement>();
   private annotations: Annotation[] = [];
   private fibres: THREE.CanvasTexture;
   private contact: THREE.Mesh;
@@ -274,7 +273,7 @@ export class BookScene {
 
     this.leftInner.add(leftBoard, this.leftPage, this.walls[0], this.walls[1], this.walls[2]);
     this.leftGroup.add(this.leftInner);
-    this.book.add(this.leftGroup, rightBoard, this.rightPage, this.walls[3], this.walls[4], this.walls[5], spine, ribbon, this.flags);
+    this.book.add(this.leftGroup, rightBoard, this.rightPage, this.walls[3], this.walls[4], this.walls[5], spine, ribbon);
     this.scene.add(this.book);
 
     const desk = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), this.desk.material);
@@ -382,8 +381,13 @@ export class BookScene {
   setAnnotations(list: Annotation[]) {
     this.annotations = list;
     this.store.setAnnotations(list);
-    this.bookmarks = list.filter((a) => a.type === "bookmark").sort((a, b) => a.page - b.page);
-    this.buildFlags();
+  }
+
+  setTabRails(left: HTMLElement | null, right: HTMLElement | null) {
+    this.tabRails.clear();
+    if (left) this.tabRails.set(-1, left);
+    if (right) this.tabRails.set(1, right);
+    this.positionTabs();
   }
 
   /** Место, занятое панелями интерфейса: книга вписывается между ними. */
@@ -435,7 +439,6 @@ export class BookScene {
         this.shownLeft = target * 2;
         this.shownRight = this.shownLeft + 1;
         this.showPages();
-        this.buildFlags();
       }
       this.reportSpread(page);
       return;
@@ -728,7 +731,6 @@ export class BookScene {
       this.shownRight = this.spread * 2 + 1;
     }
     this.showPages();
-    this.buildFlags();
   }
 
   private finishAll() {
@@ -864,37 +866,25 @@ export class BookScene {
     set(this.rightPage.material, right);
   }
 
-  private buildFlags() {
-    this.renderer.shadowMap.needsUpdate = true;
-    for (const f of [...this.flags.children] as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[]) {
-      f.geometry.dispose();
-      f.material.map?.dispose();
-      f.material.dispose();
-      this.flags.remove(f);
-    }
-    const slots = new Map<number, number>();
-    for (const b of this.bookmarks) {
-      const side = b.page <= this.spread * 2 ? -1 : 1;
-      const slot = slots.get(side) ?? 0;
-      slots.set(side, slot + 1);
-      if (slot > 9) continue;
-      const c = makeCanvas(128, 72);
-      const x = c.getContext("2d")!;
-      x.fillStyle = b.color;
-      x.fillRect(0, 0, 128, 72);
-      x.fillStyle = "rgba(255,255,255,0.92)";
-      x.font = "bold 34px 'PT Serif', serif";
-      x.textAlign = "center";
-      x.fillText(String(b.page), 70, 48);
-      const flag = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.11, 0.064),
-        new THREE.MeshStandardMaterial({ map: canvasTexture(c), roughness: 0.6, side: THREE.DoubleSide }),
-      );
-      const th = side < 0 ? this.thL : this.thR;
-      flag.position.set(side * (1.045 + th * 0.2), this.PH / 2 - 0.1 - slot * 0.085, th * 0.55);
-      flag.castShadow = true;
-      flag.userData.page = b.page;
-      this.flags.add(flag);
+  // Project both ends of the paper edge so the buttons follow the book's tilt.
+  private positionTabs() {
+    if (!this.tabRails.size) return;
+    const width = this.host.clientWidth, height = this.host.clientHeight;
+    for (const [side, rail] of this.tabRails) {
+      if (rail.hidden !== (this.open < .98)) rail.hidden = this.open < .98;
+      if (rail.hidden) continue;
+      const page = side < 0 ? this.shownLeft : this.shownRight;
+      const edge = side < 0 ? 0 : 1;
+      const a = this.project(page, edge, .04), b = this.project(page, edge, .96);
+      const top = Math.max(this.insetNow.top, a.y);
+      const bottom = Math.min(height - this.insetNow.bottom, b.y);
+      const slope = (b.x - a.x) / Math.max(1, b.y - a.y);
+      const margin = rail.offsetWidth + 2;
+      const x = (y: number) => clamp(a.x + slope * (y - a.y) - side * 4, margin, width - margin);
+      const h = Math.max(36, Math.round(bottom - top));
+      const skew = (x(bottom) - x(top)) / h;
+      rail.style.maxHeight = h + "px";
+      rail.style.transform = `matrix(1,0,${skew.toFixed(4)},1,${Math.round(x(top))},${Math.round(top)})`;
     }
   }
 
@@ -944,7 +934,6 @@ export class BookScene {
     this.leftGroup.position.z = pz;
     this.leftInner.position.z = -pz;
     this.leftGroup.rotation.y = Math.PI * (1 - o);
-    this.flags.visible = this.open > 0.98;
     this.book.position.x = -0.5 * (1 - o);
     this.contact.scale.x = 0.5 + o * 0.5;
     this.contact.position.x = (1 - o) * 0.52;
@@ -965,6 +954,7 @@ export class BookScene {
     this.updateLight(dt);
     this.store.flush();
     this.renderer.render(this.scene, this.camera);
+    this.positionTabs();
   };
 
   private updateCamera(dt: number) {
@@ -1368,9 +1358,8 @@ export class BookScene {
   private hover(x: number, y: number) {
     const h = this.hit(x, y);
     this.previewCorner(h);
-    const flag = this.raycaster.intersectObjects(this.flags.children, false).length > 0;
     let cursor = "default";
-    if (flag || (h && this.noteAt(h))) cursor = "pointer";
+    if (h && this.noteAt(h)) cursor = "pointer";
     else if (h && this.edgeness(h) > 0.82) cursor = "grab";
     else if (this.zoomTarget > 1.05) cursor = "move";
     this.renderer.domElement.style.cursor = cursor;
@@ -1424,12 +1413,6 @@ export class BookScene {
   };
 
   private click(e: PointerEvent, h: Hit | null) {
-    this.ray(e.clientX, e.clientY);
-    const [flag] = this.raycaster.intersectObjects(this.flags.children, false);
-    if (flag) {
-      this.events.onJump(flag.object.userData.page);
-      return;
-    }
     if (h) {
       const note = this.noteAt(h);
       if (note) {

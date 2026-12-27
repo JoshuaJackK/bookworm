@@ -42,6 +42,7 @@ import NoteHistory from "../NoteHistory";
 import SinglePage from "./SinglePage";
 import HeldPage from "./HeldPage";
 import BookMap from "./BookMap";
+import BookTabs from "./BookTabs";
 import SettingsPanel, { SoundButton } from "./SettingsPanel";
 import SidePanel, { SideTab } from "./SidePanel";
 import ToolTray, { TOOL_KEYS } from "./ToolTray";
@@ -607,6 +608,17 @@ export default function Reader({ id }: { id: string }) {
 
       {store && book && (
         <>
+          {!reading && !sheetOpen && !leaving && (
+            <BookTabs annotations={notes.list} page={page} scene={scene} spread={single ? undefined : spread}
+              onJump={mark => {
+                const { x = .5, y = .5 } = mark.data;
+                const h = .06 / store.aspect;
+                setUi(true);
+                setToolOptions(false);
+                scene.current?.zoomBy(0);
+                jump(mark.page, mark.type === "note" ? [[x - .03, y - h / 2, .06, h]] : undefined);
+              }} />
+          )}
           <div inert={!ui} className={`absolute left-3 top-3 z-20 ${chrome}`}>
             <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(10vw-4px)]">
               <button className="icon-btn" onClick={leave} aria-label={tr("В библиотеку")} title={tr("В библиотеку")}>

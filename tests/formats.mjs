@@ -174,6 +174,13 @@ async function check(ext, buffer) {
     await page.keyboard.press("Escape");
     await focus.waitFor({ state: "hidden" });
     assert.equal(await count.innerText(), "2–3");
+    const tab = page.getByRole("button", { name: "Заметка на стр. 3 · Заметка из фокуса" });
+    await tab.waitFor();
+    await page.keyboard.press("Home");
+    assert.equal(await count.innerText(), "1");
+    await tab.click();
+    assert.equal(await count.innerText(), "2–3");
+    assert.equal(await tab.getAttribute("aria-current"), "page");
     await page.getByLabel("Оглавление и заметки").click();
     await page.getByRole("button", { name: "Заметки", exact: true }).click();
     await page.getByText("Заметка из фокуса", { exact: true }).waitFor();
@@ -191,13 +198,17 @@ async function check(ext, buffer) {
     await page.mouse.click(280, 220);
     assert.equal(await focus.locator("textarea").inputValue(), "Исправлено");
     await focus.getByLabel("Удалить заметку").click();
+    await focus.locator('[data-kind="note"]').waitFor({ state: "detached" });
     await page.keyboard.press("Control+z");
+    await focus.getByRole("button", { name: "Заметка на стр. 3 · Исправлено" }).waitFor();
     await page.mouse.click(280, 220);
     assert.equal(await focus.locator("textarea").inputValue(), "Исправлено");
     await page.keyboard.press("Escape");
     await page.keyboard.press("ArrowLeft");
     await focus.getByText(/^2 \/ /).waitFor();
     assert.deepEqual(await offset(), [0, 0]);
+    await focus.getByRole("button", { name: "Заметка на стр. 3 · Исправлено" }).click();
+    await focus.getByText(/^3 \/ /).waitFor();
     console.log("Focus notes, controls, reduced motion, zoom and scroll recovery OK");
   }
   if (ext === "pdf") {

@@ -5,6 +5,8 @@ import { BookOpen, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useLanguage } from "@/lib/client/i18n";
 import type { PageStore } from "@/lib/client/pageStore";
 import type { Tool } from "@/lib/three/BookScene";
+import type { Annotation } from "@/lib/types";
+import BookTabs from "./BookTabs";
 import FocusSheet, { type SheetTools } from "./FocusSheet";
 import { TOOL_KEYS } from "./ToolTray";
 import { FullscreenButton, PanelsButton } from "./ViewControls";
@@ -49,6 +51,7 @@ export default function SinglePage({ store, bookKey, page, onPage, onClose, tool
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const position = useRef(initial);
+  const target = useRef<Annotation | null>(null);
   const adjust = (factor: number) => setZoom(z => factor ? Math.max(.5, Math.min(4, z * factor)) : 1);
   const turn = (direction: number) => onPage(Math.min(store.count, Math.max(1, page + direction)));
   const toggle = () => setVisible(v => !v);
@@ -89,6 +92,18 @@ export default function SinglePage({ store, bookKey, page, onPage, onClose, tool
       el.removeEventListener("scroll", save);
     };
   }, [zoom, page, key]);
+
+  function reveal(mark: Annotation) {
+    const el = viewport.current!;
+    const { x = .5, y = .5 } = mark.data;
+    el.scrollTo(mark.type === "note" ? x * el.scrollWidth - el.clientWidth / 2 : 0,
+      mark.type === "note" ? y * el.scrollHeight - el.clientHeight / 2 : 0);
+  }
+
+  useLayoutEffect(() => {
+    if (target.current?.page === page) reveal(target.current);
+    target.current = null;
+  }, [page]);
 
   return <dialog ref={dialog} aria-label={tr("Одна страница")} onCancel={e => { e.preventDefault(); dismiss(); }}
     onKeyDown={e => {
@@ -133,8 +148,17 @@ export default function SinglePage({ store, bookKey, page, onPage, onClose, tool
           <FullscreenButton />
         </div>
       </header>}
-      <div ref={viewport} tabIndex={0} className="thin-scroll min-h-0 flex-1 overflow-auto overscroll-contain outline-none [overflow-anchor:none]">
-        <FocusSheet key={page} store={store} page={page} zoom={zoom} tools={tools} onTap={toggle} onTurn={turn}/>
+      <div className="relative min-h-0 flex-1">
+        <div ref={viewport} tabIndex={0} className="thin-scroll h-full overflow-auto overscroll-contain outline-none [overflow-anchor:none]">
+          <FocusSheet key={page} store={store} page={page} zoom={zoom} tools={tools} onTap={toggle} onTurn={turn}/>
+        </div>
+        {visible && <BookTabs annotations={tools.marks} page={page} onJump={mark => {
+          if (page === mark.page) reveal(mark);
+          else {
+            target.current = mark;
+            onPage(mark.page);
+          }
+        }} />}
       </div>
       {!visible && <PanelsButton visible={false} onToggle={toggle} />}
     </div>

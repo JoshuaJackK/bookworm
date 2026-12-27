@@ -63,6 +63,7 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 - **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom.
+- **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
 - **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
 - **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
 
@@ -72,6 +73,7 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Hand, highlighter, underline | V / H / U |
 | Pen, pencil, eraser | P / G / E |
 | Note, bookmark | N / B |
+| Toggle single-page focus | D |
 | Pin the current page, peek at the pinned page | F / hold Q |
 | Return after a jump | R |
 | Zoom in, zoom out, reset | + / − / 0 |
@@ -79,6 +81,14 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Open the book map | M |
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
+
+## Note tabs
+
+Press **N**, click a spot on the page, write a note and choose a color. When you save it, a matching tab with the page number appears on the edge of the book. Existing notes get tabs automatically, including separate tabs for notes on the same page.
+
+Hover over a tab or focus it with **Tab** to preview the note. Click or tap it to open the page. The 3D reader briefly highlights the note. Press **R** to return to your previous page.
+
+Tabs move from one edge to the other as you turn pages. On narrow screens, all tabs share the visible edge. Scroll along the tabs if they don't all fit. In single-page focus (**D**), use the tabs on the right to scroll directly to a note.
 
 ## Sound controls
 
