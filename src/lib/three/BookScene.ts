@@ -334,7 +334,6 @@ export class BookScene {
   applySettings(s: Settings) {
     this.renderer.shadowMap.needsUpdate = true;
     if (this.preview && this.settings.paper !== s.paper) this.cancelPreview();
-    if (!s.toolSound || s.volume !== this.settings.volume) this.stopFeedback();
     this.settings = s;
     this.store.setPaper(s.paper);
     const paper = PAPERS[s.paper];
@@ -734,12 +733,12 @@ export class BookScene {
       if (sh.mode === "drag") sh.vel *= Math.exp(-dt * 10);
       if (!sh.rustled && Math.abs(sh.t - sh.from) > 0.035) {
         sh.rustled = true;
-        if (this.settings.sound) playFlip(this.settings.volume / Math.sqrt(this.sheets.length));
+        playFlip(1 / Math.sqrt(this.sheets.length));
       }
       this.shapeSheet(sh);
       if (sh.mode !== "drag" && Math.abs(sh.t - sh.to) < 0.002) {
         sh.t = sh.to;
-        if (this.settings.sound && sh.rustled) playSettle(this.settings.volume / Math.sqrt(this.sheets.length));
+        if (sh.rustled) playSettle(1 / Math.sqrt(this.sheets.length));
         this.land(sh);
       }
     }
@@ -903,8 +902,8 @@ export class BookScene {
     else if (this.open !== this.openTarget) {
       const d = this.openTarget - this.open;
       this.open += Math.sign(d) * Math.min(Math.abs(d), dt / (this.openTarget ? 1.5 : 0.8));
-      if (this.settings.sound && !this.thudded && this.openTarget === 1 && this.open > 0.85) {
-        playThud(this.settings.volume);
+      if (!this.thudded && this.openTarget === 1 && this.open > 0.85) {
+        playThud();
         this.thudded = true;
       }
       if (this.open === 0 && this.onClosed) {
@@ -1233,7 +1232,7 @@ export class BookScene {
 
     if (!this.inBook(hit)) return;
     if (this.tool !== "hand" && this.tool !== "note") {
-      if (this.settings.toolSound) this.feedback = beginStroke(this.tool, this.settings.volume);
+      this.feedback = beginStroke(this.tool);
       if (this.settings.haptics && this.gesture.touch) navigator.vibrate?.(8);
     }
     if (this.tool === "pen" || this.tool === "pencil") {
@@ -1423,7 +1422,7 @@ export class BookScene {
         return;
       }
       if (this.tool === "note" && this.inBook(h)) {
-        if (this.settings.toolSound) toolTouch("note", this.settings.volume);
+        toolTouch("note");
         if (this.settings.haptics && e.pointerType === "touch") navigator.vibrate?.(8);
         this.events.onNotePlace(h.page, h.x, h.y, e.clientX, e.clientY);
         return;

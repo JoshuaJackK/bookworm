@@ -8,7 +8,7 @@ import { findRange, paragraphs, type Word } from "@/lib/client/pdf";
 import { toolTouch } from "@/lib/client/sound";
 import { FONTS, PAPERS, Settings } from "@/lib/client/settings";
 import type { Annotation } from "@/lib/types";
-import { PaperSwatches, TypographyControls } from "./SettingsPanel";
+import { SoundButton, SoundControls, PaperSwatches, TypographyControls } from "./SettingsPanel";
 
 type Block = ReturnType<typeof paragraphs>[number];
 type SelectionPart = { page: number; from: number; to: number };
@@ -246,12 +246,15 @@ export default function ReadingMode({
           </button>
           {pinButton}
         </div>
-        <span className="glass rounded-full px-4 py-2 text-sm text-white">
+        <span className="glass rounded-full px-4 py-2 text-sm text-white max-[360px]:px-1 max-[360px]:text-xs">
           {page} / {store.count}
         </span>
-        <button className="glass icon-btn pointer-events-auto" data-on={panel} onClick={() => setPanel((v) => !v)} aria-label={tr("Шрифт и цвет")}>
-          <Type size={19} />
-        </button>
+        <div className="glass pointer-events-auto flex rounded-full">
+          <SoundButton s={settings} update={update} />
+          <button className="icon-btn" data-on={panel} onClick={() => setPanel((v) => !v)} aria-label={tr("Шрифт и цвет")}>
+            <Type size={19} />
+          </button>
+        </div>
       </div>
 
       {panel && (
@@ -259,6 +262,10 @@ export default function ReadingMode({
           <TypographyControls s={settings} update={update} />
           <div className="mt-4">
             <PaperSwatches s={settings} update={update} />
+            <details className="mt-4">
+              <summary className="cursor-pointer text-sm">{tr("Звук и отклик")}</summary>
+              <SoundControls s={settings} update={update} />
+            </details>
           </div>
         </div>
       )}
@@ -274,7 +281,7 @@ export default function ReadingMode({
               aria-label={tr("Выделить цветом {0}", c)}
               onPointerDown={(e) => {
                 e.preventDefault();
-                if (settings.toolSound) toolTouch("highlight", settings.volume);
+                toolTouch("highlight");
                 if (settings.haptics && e.pointerType === "touch") navigator.vibrate?.(8);
                 for (const part of sel) onHighlight(part.page, part.from, part.to, c);
                 window.getSelection()?.removeAllRanges();

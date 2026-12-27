@@ -2,9 +2,10 @@
 
 import { LanguageSwitch } from "../Language";
 import { useLanguage } from "@/lib/client/i18n";
-import { CircleHelp, Settings2, X } from "lucide-react";
-import { ReactNode, useState } from "react";
-import { FONTS, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
+import { CircleHelp, Play, Settings2, Volume2, VolumeX, X } from "lucide-react";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { playFlip, playThud, beginStroke, toolTouch } from "@/lib/client/sound";
+import { soundLevel, type SoundChannel, FONTS, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -29,6 +30,7 @@ function Chips<T extends string>({
       {options.map(([k, label]) => (
         <button
           key={k}
+          aria-pressed={value === k}
           onClick={() => onChange(k)}
           className={`cursor-pointer rounded-full border px-3 py-1.5 text-[13px] transition ${
             value === k ? "border-[#d8bc7a] bg-[#d8bc7a]/20 text-[#f3d99a]" : "border-white/12 hover:bg-white/8"
@@ -123,6 +125,134 @@ const KEYS = [
   ["L", "Сменить свет"],
 ];
 
+export function SoundButton({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
+  const { tr } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
+  const show = () => {
+    clearTimeout(hideTimer.current);
+    setOpen(true);
+  };
+  const label = s.audioEnabled ? tr("Отключить все звуки") : tr("Включить все звуки");
+  const percent = Math.round(s.volume * 100);
+  return (
+    <div className="relative flex shrink-0 max-w-[calc(12.5vw-5.5px)]"
+      onPointerEnter={e => { if (e.pointerType !== "touch") show(); }}
+      onPointerLeave={e => {
+        if (e.pointerType !== "touch" && !e.buttons) {
+          hideTimer.current = setTimeout(() => setOpen(false), 240);
+        }
+      }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={e => {
+        if (e.key === " ") e.stopPropagation();
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          button.current?.focus();
+          setOpen(false);
+        }
+      }}>
+      <button ref={button} className="icon-btn max-w-full" aria-label={label} data-on={!s.audioEnabled}
+        aria-expanded={open} onFocus={e => { if (e.target.matches(":focus-visible")) show(); }}
+        onClick={() => update({ audioEnabled: !s.audioEnabled })}>
+        {s.audioEnabled ? <Volume2 size={19} /> : <VolumeX size={19} />}
+      </button>
+      {open && (
+        <div className="absolute -right-1 top-full z-10 w-52 pt-2">
+          <label className="glass block rounded-2xl px-4 py-3 text-[13px] text-white">
+            <span className="flex justify-between gap-2">
+              {tr("Общая громкость")}
+              <span className="tabular-nums text-[#e6ca91]">{percent}%</span>
+            </span>
+            <input type="range" className="mt-1 block h-6 cursor-pointer"
+              aria-label={tr("Общая громкость")} aria-valuetext={percent + "%"}
+              min={0} max={100} value={percent}
+              onChange={e => update({ volume: Number(e.target.value) / 100 })} />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SoundControls({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
+  const { tr } = useLanguage();
+  const channel = (key: SoundChannel, name: string) => {
+    const item = s.mix[key] ?? { muted: false, level: 1 };
+    const patch = (change: Partial<typeof item>) =>
+      update({ mix: { ...s.mix, [key]: { ...item, ...change } } });
+    const preview = () => {
+      if (key === "flip") playFlip();
+      else if (key === "open") playThud();
+      else if (key !== "rain" && key !== "fire") {
+        if (key === "note") return toolTouch(key);
+        const stroke = beginStroke(key);
+        stroke?.move(12, 0.55);
+        setTimeout(() => stroke?.stop(), 180);
+      }
+    };
+    return (
+      <div key={key} className="mt-2 flex items-center gap-1">
+        <button className="icon-btn !h-9 !w-9" role="switch" aria-checked={!item.muted}
+          aria-label={name} title={name} onClick={() => patch({ muted: !item.muted })}>
+          {item.muted ? <VolumeX size={17} className="text-white/50" /> : <Volume2 size={17} className="text-[#e6ca91]" />}
+        </button>
+        <label className={`flex min-w-0 flex-1 flex-col text-[13px] ${item.muted ? "text-white/50" : ""}`}>
+          <span className="flex justify-between gap-1">{name}
+            <span className="tabular-nums text-white/60">{Math.round(item.level * 100)}%</span>
+          </span>
+          <input type="range" aria-label={name} min={0} max={100} value={Math.round(item.level * 100)}
+            onChange={e => patch({ level: Number(e.target.value) / 100 })} />
+        </label>
+        {key !== "rain" && key !== "fire" && (
+          <button className="icon-btn !h-9 !w-9" disabled={!soundLevel(s, key)}
+            aria-label={tr("Прослушать · {0}", name)} title={tr("Прослушать · {0}", name)} onClick={preview}>
+            <Play size={14} />
+          </button>
+        )}
+      </div>
+    );
+  };
+  return (
+    <>
+      <div className="mb-4 rounded-xl bg-white/5 px-3 pb-3 pt-1">
+        <Toggle label={tr("Все звуки")} on={s.audioEnabled} onChange={audioEnabled => update({ audioEnabled })} />
+        <Slider label={tr("Общая громкость")} min={0} max={1} step={0.01} value={s.volume}
+          show={Math.round(s.volume * 100) + "%"} onChange={volume => update({ volume })} />
+      </div>
+      <fieldset disabled={!s.audioEnabled} className="min-w-0 disabled:opacity-50">
+        <Toggle label={tr("Звуки книги")} on={s.sound} onChange={sound => update({ sound })} />
+        <fieldset disabled={!s.sound} className="min-w-0 disabled:opacity-50">
+          {channel("flip", tr("Перелистывание"))}
+          {channel("open", tr("Открытие книги"))}
+        </fieldset>
+        <hr className="mt-4 border-white/10" />
+        <Toggle label={tr("Звук инструментов")} on={s.toolSound} onChange={toolSound => update({ toolSound })} />
+        <fieldset disabled={!s.toolSound} className="min-w-0 disabled:opacity-50">
+          {channel("highlight", tr("Выделение"))}
+          {channel("underline", tr("Подчёркивание"))}
+          {channel("pen", tr("Перо"))}
+          {channel("pencil", tr("Карандаш"))}
+          {channel("eraser", tr("Ластик"))}
+          {channel("note", tr("Заметка"))}
+        </fieldset>
+        <hr className="my-4 border-white/10" />
+        <Section title={tr("Фоновые звуки")}>
+          <Chips value={s.ambience} options={[
+            ["none", tr("Тишина")], ["rain", tr("Дождь")], ["fire", tr("Камин")],
+          ]} onChange={ambience => update({ ambience })} />
+          {s.ambience !== "none" && channel(s.ambience, s.ambience === "rain" ? tr("Дождь") : tr("Камин"))}
+        </Section>
+      </fieldset>
+      {typeof navigator !== "undefined" && "vibrate" in navigator && navigator.maxTouchPoints > 0 && (
+        <Toggle label={tr("Вибрация при касании")} on={s.haptics} onChange={haptics => update({ haptics })} />
+      )}
+    </>
+  );
+}
+
 export default function SettingsPanel({
   s,
   update,
@@ -133,7 +263,7 @@ export default function SettingsPanel({
   onClose: () => void;
 }) {
   const { tr } = useLanguage();
-  const [tab, setTab] = useState<"set" | "help">("set");
+  const [tab, setTab] = useState<"set" | "audio" | "help">("set");
   return (
     <aside className="glass slidein absolute bottom-3 right-3 top-3 z-30 flex w-[min(340px,calc(100vw-24px))] flex-col rounded-3xl">
       <div className="flex items-center justify-between px-5 pt-3">
@@ -142,19 +272,20 @@ export default function SettingsPanel({
           <X size={20} />
         </button>
       </div>
-      <div className="mx-5 my-2 grid grid-cols-2 rounded-xl bg-white/5 p-1">
-        {(["set", "help"] as const).map((t) => (
+      <div className="mx-5 my-2 grid grid-cols-3 rounded-xl bg-white/5 p-1">
+        {(["set", "audio", "help"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            aria-label={t === "set" ? tr("Параметры") : tr("Справка")}
+            aria-pressed={tab === t}
+            aria-label={t === "set" ? tr("Параметры") : t === "audio" ? tr("Звук и отклик") : tr("Справка")}
             className={`flex cursor-pointer justify-center rounded-lg py-2 ${tab === t ? "bg-white/15" : ""}`}
           >
-            {t === "set" ? <Settings2 size={18} /> : <CircleHelp size={18} />}
+            {t === "set" ? <Settings2 size={18} /> : t === "audio" ? (s.audioEnabled && s.volume ? <Volume2 size={18} /> : <VolumeX size={18} />) : <CircleHelp size={18} />}
           </button>
         ))}
       </div>
-      <div className="thin-scroll flex-1 overflow-y-auto px-5 pb-6 pt-2">
+      <div key={tab} className="thin-scroll flex-1 overflow-y-auto px-5 pb-6 pt-2">
         {tab === "set" ? (
           <>
             <Section title={tr("Язык")}><LanguageSwitch /></Section>
@@ -172,29 +303,12 @@ export default function SettingsPanel({
               <Slider label={tr("Наклон книги")} min={0} max={38} step={1} value={s.tilt} show={`${s.tilt}°`} onChange={(tilt) => update({ tilt })} />
               <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toFixed(1)}`} onChange={(flipSpeed) => update({ flipSpeed })} />
             </Section>
-            <Section title={tr("Звук и отклик")}>
-              <Toggle label={tr("Шелест страниц")} on={s.sound} onChange={(sound) => update({ sound })} />
-              <Toggle label={tr("Звук инструментов")} on={s.toolSound} onChange={(toolSound) => update({ toolSound })} />
-              {typeof navigator !== "undefined" && "vibrate" in navigator && navigator.maxTouchPoints > 0 && (
-                <Toggle label={tr("Вибрация при касании")} on={s.haptics} onChange={(haptics) => update({ haptics })} />
-              )}
-              <div className="mt-2">
-                <Chips
-                  value={s.ambience}
-                  options={[
-                    ["none", tr("Тишина")],
-                    ["rain", tr("Дождь")],
-                    ["fire", tr("Камин")],
-                  ]}
-                  onChange={(ambience) => update({ ambience })}
-                />
-              </div>
-              <Slider label={tr("Громкость")} min={0} max={1} step={0.05} value={s.volume} show={`${Math.round(s.volume * 100)}%`} onChange={(volume) => update({ volume })} />
-            </Section>
             <Section title={tr("Шрифт режима чтения")}>
               <TypographyControls s={s} update={update} />
             </Section>
           </>
+        ) : tab === "audio" ? (
+          <SoundControls s={s} update={update} />
         ) : (
           <>
             <ul className="space-y-3">

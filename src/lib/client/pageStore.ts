@@ -183,6 +183,24 @@ export class PageStore {
     this.rendering = false;
   }
 
+  // Keep small previews independent of the full-resolution WebGL working set.
+  private thumbnails = new Map<number, HTMLCanvasElement>();
+
+  async thumbnail(n: number, target: HTMLCanvasElement) {
+    const w = 208, h = Math.round(w * this.aspect);
+    const raw = this.thumbnails.get(n) ?? await this.renderRaw(n, w, h);
+    if (this.disposed || !target.isConnected) return;
+    this.thumbnails.delete(n);
+    this.thumbnails.set(n, raw);
+    if (this.thumbnails.size > 48) this.thumbnails.delete(this.thumbnails.keys().next().value!);
+    target.width = w;
+    target.height = h;
+    const ctx = target.getContext("2d")!;
+    ctx.drawImage(raw, 0, 0);
+    ctx.scale(w / this.W, h / this.H);
+    this.drawAnnotations(ctx, n, false, true);
+  }
+
   async renderRaw(n: number, W: number, H: number) {
     if (!this.doc.pdf) return this.doc.flow.render(n, W, H);
     const page = await this.doc.pdf.getPage(n);
@@ -360,10 +378,10 @@ export class PageStore {
     ctx.restore();
   }
 
-  private drawAnnotations(ctx: CanvasRenderingContext2D, n: number, dark: boolean) {
+  private drawAnnotations(ctx: CanvasRenderingContext2D, n: number, dark: boolean, preview = false) {
     const { W, H } = this;
     const list = this.annotations.filter((a) => a.page === n);
-    if (this.draft?.page === n) list.push(this.draft);
+    if (!preview && this.draft?.page === n) list.push(this.draft);
     let note = 0;
     for (const a of list) {
       ctx.save();
@@ -467,7 +485,7 @@ export class PageStore {
       }
       ctx.restore();
     }
-    if (this.flash?.page === n) {
+    if (!preview && this.flash?.page === n) {
       ctx.save();
       ctx.globalCompositeOperation = dark ? "screen" : "multiply";
       ctx.fillStyle = dark ? "#2f6f8f" : "#7fd4ff";
@@ -573,6 +591,7 @@ export class PageStore {
     this.disposed = true;
     this.entries.forEach((e) => e.texture.dispose());
     this.entries.clear();
+    this.thumbnails.clear();
     void this.doc.pdf?.loadingTask.destroy();
   }
 }

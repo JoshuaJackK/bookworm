@@ -8,6 +8,7 @@ import {
   ChevronRight,
   CornerUpLeft,
   Lightbulb,
+  LayoutGrid,
   List,
   Maximize,
   Pin,
@@ -29,15 +30,16 @@ import { loadLinen } from "@/lib/client/binding";
 import { rememberCover } from "@/lib/client/coverArt";
 import { openBook, bookOutline } from "@/lib/client/books";
 import { quoteForRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
-import { LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
-import { startAmbience } from "@/lib/client/sound";
+import { soundLevel, LIGHTS, localSettings, Settings as Prefs } from "@/lib/client/settings";
+import { applyMix, startAmbience } from "@/lib/client/sound";
 import { useSettings } from "@/lib/client/useSettings";
 import type { BookScene, Tool } from "@/lib/three/BookScene";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
 import ReadingMode from "./ReadingMode";
 import HeldPage from "./HeldPage";
-import SettingsPanel from "./SettingsPanel";
+import BookMap from "./BookMap";
+import SettingsPanel, { SoundButton } from "./SettingsPanel";
 import SidePanel, { SideTab } from "./SidePanel";
 import ToolTray from "./ToolTray";
 import { useAnnotations } from "./useAnnotations";
@@ -67,6 +69,7 @@ export default function Reader({ id }: { id: string }) {
   const [toast, setToast] = useState("");
   const [page, setPage] = useState(1);
   const [held, setHeld] = useState<number | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [peek, setPeek] = useState<"hold" | "click" | null>(null);
   const pin = useCallback((target: number | null) => {
     setPeek(null);
@@ -209,11 +212,14 @@ export default function Reader({ id }: { id: string }) {
     scene.current?.setInsets(ui ? 62 : 8, ui ? 118 : 8);
   }, [ui, store]);
 
+  useEffect(() => applyMix(settings), [settings]);
+  const ambience = settings.ambience !== "none" && soundLevel(settings, settings.ambience) > 0
+    ? settings.ambience : "none";
   useEffect(() => {
-    if (settings.ambience === "none") return;
+    if (ambience === "none") return;
     let stop: (() => void) | undefined;
     const begin = () => {
-      stop ??= startAmbience(settings.ambience as "rain" | "fire", settings.volume);
+      stop ??= startAmbience(ambience);
     };
     // браузер разрешает звук только после действия пользователя
     if (navigator.userActivation?.hasBeenActive) begin();
@@ -222,7 +228,7 @@ export default function Reader({ id }: { id: string }) {
       window.removeEventListener("pointerdown", begin);
       stop?.();
     };
-  }, [settings.ambience, settings.volume]);
+  }, [ambience]);
 
   /* ---------- синхронизация ---------- */
   useEffect(() => {
@@ -368,8 +374,12 @@ export default function Reader({ id }: { id: string }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const s = scene.current;
-      if (!s || peek || (e.target as HTMLElement).closest?.("input,textarea,select,[contenteditable],dialog")) return;
+      if (!s || peek || mapOpen || (e.target as HTMLElement).closest?.("input,textarea,select,[contenteditable],dialog")) return;
       const k = e.code;
+      if (k === "KeyM" && !note && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setMapOpen(true);
+        return;
+      }
       if (!note && !e.ctrlKey && !e.metaKey && !e.altKey && (k === "KeyF" || k === "KeyQ")) {
         e.preventDefault();
         if (e.repeat) return;
@@ -423,7 +433,7 @@ export default function Reader({ id }: { id: string }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr, peek, held, pin, page]);
+  }, [step, note, side, showSettings, reading, closeReading, tool, leave, jump, store, toggleBookmark, returnTo, update, tr, peek, held, pin, page, mapOpen]);
 
   const saveNote = (text: string, color: string) => {
     if (!note) return;
@@ -433,6 +443,12 @@ export default function Reader({ id }: { id: string }) {
   };
 
   const left = spread * 2;
+  const mapButton = (
+    <button className="icon-btn" title={tr("Карта книги (M)")} aria-label={tr("Карта книги")}
+      aria-haspopup="dialog" onClick={() => setMapOpen(true)}>
+      <LayoutGrid size={18} />
+    </button>
+  );
   const pinLabel = held ? tr("Посмотреть стр. {0} (Q)", held) : tr("Закрепить страницу (F)");
   const pinButton = (
     <button className="icon-btn relative" data-on={!!held} aria-label={pinLabel} title={pinLabel}
@@ -476,7 +492,7 @@ export default function Reader({ id }: { id: string }) {
       {store && book && (
         <>
           <div className={`absolute left-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5">
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(12.5vw-5.5px)]">
               <button className="icon-btn" onClick={leave} aria-label={tr("В библиотеку")} title={tr("В библиотеку")}>
                 <ChevronLeft size={22} />
               </button>
@@ -495,7 +511,7 @@ export default function Reader({ id }: { id: string }) {
           </div>
 
           <div className={`absolute right-3 top-3 z-20 ${chrome}`}>
-            <div className="glass flex rounded-full p-0.5">
+            <div className="glass flex rounded-full p-0.5 [&>.icon-btn]:max-w-[calc(12.5vw-5.5px)]">
               <button className="icon-btn" data-on={marksHere.length > 0} onClick={toggleBookmark} aria-label={tr("Закладка")} title={tr("Закладка (B)")}>
                 <Bookmark size={19} fill={marksHere[0]?.color ?? "none"} />
               </button>
@@ -505,6 +521,7 @@ export default function Reader({ id }: { id: string }) {
               <button className="icon-btn !hidden sm:!inline-flex" onClick={fullscreen} aria-label={tr("Во весь экран")} title={tr("Во весь экран")}>
                 <Maximize size={18} />
               </button>
+              {!reading && <SoundButton s={settings} update={update} />}
               <button className="icon-btn" data-on={showSettings} onClick={() => setShowSettings((v) => !v)} aria-label={tr("Свет и настройки")} title={tr("Свет и настройки")}>
                 {showSettings ? <Lightbulb size={19} /> : <Settings size={19} />}
               </button>
@@ -533,7 +550,8 @@ export default function Reader({ id }: { id: string }) {
                 )}
               </div>
             )}
-            <label className="flex w-[min(520px,92vw)] items-center gap-2 text-xs text-white/55">
+            <div className="flex w-[min(520px,92vw)] items-center gap-2 text-xs text-white/75">
+              {mapButton}
               <input
                 type="range"
                 className="opacity-60 hover:opacity-100"
@@ -552,7 +570,7 @@ export default function Reader({ id }: { id: string }) {
                 aria-label={tr("Страница")}
               />
               <span className="w-16 flex-none text-right">{scrub ?? Math.round((page / store.count) * 100) + "%"}</span>
-            </label>
+            </div>
             <div className="glass flex max-w-full items-center rounded-[28px] px-1">
               <button className="icon-btn" onClick={() => scene.current?.prev()} aria-label={tr("Назад")}>
                 <ChevronLeft size={20} />
@@ -578,7 +596,7 @@ export default function Reader({ id }: { id: string }) {
 
           {reading && (
             <ReadingMode
-              pinButton={pinButton}
+              pinButton={<>{pinButton}{mapButton}</>}
               store={store}
               start={page}
               settings={settings}
@@ -643,6 +661,15 @@ export default function Reader({ id }: { id: string }) {
               onDelete={(aid) => commit(aid, null)}
             />
           )}
+          {mapOpen && <BookMap store={store} current={page} held={held} outline={outline}
+            annotations={notes.list} onClose={() => setMapOpen(false)}
+            onPin={n => { setMapOpen(false); pin(n); }}
+            onJump={n => {
+              setMapOpen(false);
+              setSide(null);
+              setReading(false);
+              jump(n);
+            }} />}
           {held && <HeldPage key={id + ":" + held} store={store} page={held} open={!!peek}
             onClose={() => setPeek(null)} onClear={() => pin(null)}
             onJump={() => {

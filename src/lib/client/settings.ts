@@ -33,6 +33,10 @@ export const FONTS = {
   caveat: { name: "Рукописный", css: "'Caveat', cursive" },
 } as const;
 
+export const SOUND_CHANNELS = ["flip", "open", "highlight", "underline", "pen", "pencil", "eraser", "note", "rain", "fire"] as const;
+export type SoundChannel = typeof SOUND_CHANNELS[number];
+export type SoundMix = Partial<Record<SoundChannel, { muted: boolean; level: number }>>;
+
 export interface Settings {
   paper: keyof typeof PAPERS;
   light: keyof typeof LIGHTS;
@@ -42,6 +46,8 @@ export interface Settings {
   followLamp: boolean;
   tilt: number;
   sound: boolean;
+  audioEnabled: boolean;
+  mix: SoundMix;
   toolSound: boolean;
   haptics: boolean;
   ambience: "none" | "rain" | "fire";
@@ -63,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   followLamp: false,
   tilt: 16,
   sound: true,
+  audioEnabled: true,
+  mix: {},
   toolSound: true,
   haptics: true,
   ambience: "none",
@@ -77,9 +85,31 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const LOCAL = "folio.settings";
 
+export function soundLevel(s: Settings, channel: SoundChannel) {
+  if (!s.audioEnabled || s.mix[channel]?.muted) return 0;
+  if (channel === "rain" || channel === "fire") {
+    if (s.ambience !== channel) return 0;
+  } else if (channel === "flip" || channel === "open") {
+    if (!s.sound) return 0;
+  } else if (!s.toolSound) return 0;
+  return s.volume * (s.mix[channel]?.level ?? 1);
+}
+
+function level(value: number, fallback: number) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+}
+
 export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   const s = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
   if (raw?.toolSound === undefined) s.toolSound = s.sound;
+  s.audioEnabled = raw?.audioEnabled !== false;
+  s.volume = level(s.volume, DEFAULT_SETTINGS.volume);
+  if (s.ambience !== "rain" && s.ambience !== "fire") s.ambience = "none";
+  s.mix = {};
+  for (const key of SOUND_CHANNELS) {
+    const item = raw?.mix?.[key];
+    if (item) s.mix[key] = { muted: item.muted === true, level: level(item.level, 1) };
+  }
   if (!(s.paper in PAPERS)) s.paper = DEFAULT_SETTINGS.paper;
   if (!(s.light in LIGHTS)) s.light = DEFAULT_SETTINGS.light;
   if (!(s.room in ROOMS)) s.room = DEFAULT_SETTINGS.room;

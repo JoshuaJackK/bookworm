@@ -4,15 +4,16 @@ import { useSyncExternalStore } from "react";
 import english from "./english.json";
 
 export type Language = "ru" | "en";
+export const DEFAULT_LANGUAGE: Language = "en";
 const preference = "bookworm.language";
 const event = "bookworm:language";
 let fallback: Language | undefined;
 
 function current(): Language {
-  if (typeof window === "undefined") return "ru";
+  if (typeof window === "undefined") return DEFAULT_LANGUAGE;
   if (fallback) return fallback;
-  try { return localStorage.getItem(preference) === "en" ? "en" : "ru"; }
-  catch { return "ru"; }
+  try { return localStorage.getItem(preference) === "ru" ? "ru" : DEFAULT_LANGUAGE; }
+  catch { return DEFAULT_LANGUAGE; }
 }
 export function setLanguage(language: Language) {
   try { localStorage.setItem(preference, language); fallback = undefined; }
@@ -39,6 +40,6 @@ function translator(language: Language) {
 const translators = { en: translator("en"), ru: translator("ru") };
 export const translate = (text: string, ...args: (string | number)[]) => translators[current()](text, ...args);
 export function useLanguage() {
-  const language = useSyncExternalStore(subscribe, current, () => "ru" as const);
+  const language = useSyncExternalStore(subscribe, current, () => DEFAULT_LANGUAGE);
   return { language, tr: translators[language] };
 }

@@ -21,7 +21,7 @@ export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
     <div role="group" aria-label={tr("Язык интерфейса")}
       className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-white/15 bg-black/25 p-1 text-sm">
       {compact && <Globe2 size={15} aria-hidden className="mx-1 hidden text-white/65 sm:block" />}
-      {(["ru", "en"] as const).map(value => {
+      {(["en", "ru"] as const).map(value => {
         const label = value === "ru" ? "Русский" : "English";
         return <button key={value} type="button" title={label} aria-label={label} lang={value}
           aria-pressed={language === value} onClick={() => setLanguage(value)}

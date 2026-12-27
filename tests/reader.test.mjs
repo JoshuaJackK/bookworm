@@ -4,6 +4,57 @@ import { setImmediate as tick } from "node:timers/promises";
 import { Outbox, overlay } from "../src/lib/client/outbox.ts";
 import { backup, restore, fingerprint } from "../src/lib/client/backup.ts";
 import { regionAt } from "../src/lib/client/smartZoom.ts";
+import { mapBlock } from "../src/lib/client/bookMap.ts";
+import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
+
+test("master and group switches preserve individual levels and mute both effects and ambience", () => {
+  const s = sanitize({ volume: 0.5, ambience: "rain", mix: {
+    flip: { level: 0.3, muted: true }, highlight: { level: 0.8 }, rain: { level: 0.4 },
+  } });
+  assert.equal(soundLevel(s, "flip"), 0);
+  assert.equal(soundLevel(s, "open"), 0.5);
+  assert.equal(soundLevel(s, "rain"), 0.2);
+  assert.equal(soundLevel(s, "fire"), 0);
+  assert.equal(soundLevel(s, "underline"), 0.5);
+  assert.equal(soundLevel(s, "highlight"), 0.4);
+  assert.equal(soundLevel({ ...s, toolSound: false }, "highlight"), 0);
+  for (const channel of SOUND_CHANNELS) {
+    assert.equal(soundLevel({ ...s, audioEnabled: false }, channel), 0);
+    assert.equal(soundLevel({ ...s, volume: 0 }, channel), 0);
+  }
+  const saved = sanitize(JSON.parse(JSON.stringify(s)));
+  saved.mix.flip.muted = false;
+  assert.equal(soundLevel(saved, "flip"), 0.15);
+});
+
+test("legacy settings and malformed levels are safe", () => {
+  assert.equal(soundLevel(sanitize({ sound: false }), "pen"), 0);
+  const s = sanitize({ sound: false, toolSound: true, volume: 3, mix: {
+    pen: { level: -1 }, pencil: { level: NaN },
+  } });
+  assert.equal(soundLevel(s, "open"), 0);
+  assert.equal(soundLevel(s, "pen"), 0);
+  assert.equal(soundLevel(s, "pencil"), 1);
+});
+
+test("book map preserves facing pages and covers every sheet once, including partial spreads", () => {
+  for (const count of [1, 2, 15, 16, 17, 32, 99, 10000]) {
+    const seen = [];
+    for (let page = 1; page <= count;) {
+      const { first, last, spreads } = mapBlock(page, count);
+      assert.equal(first, page);
+      assert.ok(spreads.length <= 8);
+      assert.equal(mapBlock(last, count).first, first);
+      for (const pair of spreads) {
+        if (pair.length === 2) assert.equal(pair[0] % 2, 0);
+        else assert.ok(pair[0] === 1 || pair[0] === count);
+        seen.push(...pair);
+      }
+      page = last + 1;
+    }
+    assert.deepEqual(seen, Array.from({ length: count }, (_, i) => i + 1));
+  }
+});
 
 function setup(send) {
   const disk = new Map(), status = [];

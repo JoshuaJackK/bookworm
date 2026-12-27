@@ -1,5 +1,38 @@
 /** Все звуки синтезируются на лету через WebAudio — без аудиофайлов. */
 
+import { DEFAULT_SETTINGS, soundLevel, type Settings, type SoundChannel } from "./settings";
+
+let settings = DEFAULT_SETTINGS;
+const outputs = new Map<SoundChannel, GainNode>();
+
+export function applyMix(next: Settings) {
+  settings = next;
+  for (const [channel, node] of outputs) {
+    const level = soundLevel(next, channel);
+    const now = node.context.currentTime;
+    if (level === 0) {
+      node.gain.cancelScheduledValues(0);
+      node.gain.value = 0;
+    } else {
+      node.gain.setTargetAtTime(level, now, 0.008);
+    }
+  }
+}
+
+function output(channel: SoundChannel) {
+  const volume = soundLevel(settings, channel);
+  if (!volume || typeof AudioContext === "undefined") return;
+  const a = audio();
+  let node = outputs.get(channel);
+  if (!node) {
+    node = a.createGain();
+    node.gain.value = volume;
+    node.connect(a.destination);
+    outputs.set(channel, node);
+  }
+  return node;
+}
+
 let ctx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
 
@@ -14,7 +47,7 @@ function audio() {
   return ctx;
 }
 
-function burst(at: number, dur: number, from: number, to: number, gain: number, q = 0.8, out?: AudioNode) {
+function burst(out: AudioNode, at: number, dur: number, from: number, to: number, gain: number, q = 0.8) {
   const a = audio();
   const src = a.createBufferSource();
   src.buffer = noise;
@@ -27,7 +60,7 @@ function burst(at: number, dur: number, from: number, to: number, gain: number, 
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), at + dur * 0.35);
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  src.connect(f).connect(g).connect(out ?? a.destination);
+  src.connect(f).connect(g).connect(out);
   src.start(at, Math.random() * 2);
   src.stop(at + dur + 0.02);
 }
@@ -44,18 +77,20 @@ const strokes: Record<DrawingTool, [number, number, number, number]> = {
   note: [1330, 0.82, 0.08, 550],
 };
 
-export function toolTouch(tool: DrawingTool, volume: number) {
-  if (volume <= 0 || typeof AudioContext === "undefined") return;
+export function toolTouch(tool: DrawingTool) {
+  const out = output(tool);
+  if (!out) return;
   const t = audio().currentTime;
   const [freq, q, gain, base] = strokes[tool];
-  burst(t, 0.048, base * 1.8, base * 0.52, volume * 0.17, 1.45);
-  burst(t + 0.008, 0.075, freq, freq * 1.35, gain * volume, q);
+  burst(out, t, 0.048, base * 1.8, base * 0.52, 0.17, 1.45);
+  burst(out, t + 0.008, 0.075, freq, freq * 1.35, gain, q);
 }
 
 /** Один источник на жест. При остановке руки затихает даже без pointerup. */
-export function beginStroke(tool: DrawingTool, volume: number) {
-  if (volume <= 0 || typeof AudioContext === "undefined") return;
-  toolTouch(tool, volume);
+export function beginStroke(tool: DrawingTool) {
+  const out = output(tool);
+  if (!out) return;
+  toolTouch(tool);
   const a = audio();
   const [freq, q, gain] = strokes[tool];
   const source = a.createBufferSource();
@@ -67,7 +102,7 @@ export function beginStroke(tool: DrawingTool, volume: number) {
   filter.frequency.value = freq;
   const level = a.createGain();
   level.gain.value = 0;
-  source.connect(filter).connect(level).connect(a.destination);
+  source.connect(filter).connect(level).connect(out);
   source.start(0, Math.random());
   let last = a.currentTime;
   return {
@@ -78,7 +113,7 @@ export function beginStroke(tool: DrawingTool, volume: number) {
       const intensity = (0.26 + Math.sqrt(speed)) * (0.55 + pressure * 0.8);
       filter.frequency.setTargetAtTime(freq * (0.72 + 0.55 * speed + 0.12 * Math.random()), now, 0.018);
       level.gain.cancelScheduledValues(now);
-      level.gain.setTargetAtTime(volume * gain * intensity, now, 0.009);
+      level.gain.setTargetAtTime(gain * intensity, now, 0.009);
       level.gain.setTargetAtTime(0, now + 0.036, 0.023);
     },
     stop() {
@@ -91,32 +126,39 @@ export function beginStroke(tool: DrawingTool, volume: number) {
   };
 }
 
-export function playFlip(volume: number) {
+export function playFlip(volume = 1) {
+  const out = output("flip");
+  if (!out) return;
   const t = audio().currentTime;
   const pitch = 0.92 + Math.random() * 0.16;
-  burst(t, 0.13, 2700 * pitch, 6100 * pitch, 0.075 * volume, 0.55);
-  burst(t + 0.045, 0.36, 850 * pitch, 2450 * pitch, 0.14 * volume, 0.65);
+  burst(out, t, 0.13, 2700 * pitch, 6100 * pitch, 0.075 * volume, 0.55);
+  burst(out, t + 0.045, 0.36, 850 * pitch, 2450 * pitch, 0.14 * volume, 0.65);
   for (let i = 0; i < 4; i++) {
-    burst(t + 0.06 + i * 0.043 + Math.random() * 0.025, 0.046, 3700, 5500, 0.046 * volume);
+    burst(out, t + 0.06 + i * 0.043 + Math.random() * 0.025, 0.046, 3700, 5500, 0.046 * volume);
   }
 }
 
-export function playSettle(volume: number) {
+export function playSettle(volume = 1) {
+  const out = output("flip");
+  if (!out) return;
   const t = audio().currentTime;
-  burst(t, 0.085, 2700, 1100, 0.075 * volume, 0.55);
-  burst(t, 0.17, 600 + Math.random() * 150, 210, 0.22 * volume);
+  burst(out, t, 0.085, 2700, 1100, 0.075 * volume, 0.55);
+  burst(out, t, 0.17, 600 + Math.random() * 150, 210, 0.22 * volume);
 }
 
-export function playThud(volume: number) {
+export function playThud() {
+  const out = output("open");
+  if (!out) return;
   const t = audio().currentTime;
-  burst(t, 0.3, 260, 80, 0.7 * volume, 1.2);
+  burst(out, t, 0.3, 260, 80, 0.7, 1.2);
 }
 
-export function startAmbience(kind: "rain" | "fire", volume: number) {
+export function startAmbience(kind: "rain" | "fire") {
+  const out = output(kind);
+  if (!out) return;
   const a = audio();
   const master = a.createGain();
-  master.gain.value = volume;
-  master.connect(a.destination);
+  master.connect(out);
 
   const src = a.createBufferSource();
   src.buffer = noise;
@@ -134,8 +176,8 @@ export function startAmbience(kind: "rain" | "fire", volume: number) {
     const n = kind === "rain" ? 6 : Math.random() < 0.55 ? 1 + Math.floor(Math.random() * 3) : 0;
     for (let i = 0; i < n; i++) {
       const at = a.currentTime + Math.random() * 0.2;
-      if (kind === "rain") burst(at, 0.025, 3000 + Math.random() * 3000, 2500, 0.08 * Math.random(), 4, master);
-      else burst(at, 0.018, 1400 + Math.random() * 2600, 900, 0.5 * Math.random(), 2, master);
+      if (kind === "rain") burst(master, at, 0.025, 3000 + Math.random() * 3000, 2500, 0.08 * Math.random(), 4);
+      else burst(master, at, 0.018, 1400 + Math.random() * 2600, 900, 0.5 * Math.random(), 2);
     }
   }, 200);
 

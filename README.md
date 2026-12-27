@@ -28,7 +28,7 @@ Follow a 189-page physics textbook from import to the next reading session. The 
 
 ## Your first book
 
-1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Russian is the default. Choose **EN** on the shelf or **English** in the reader settings. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
+1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. English is the default. Choose **RU** on the shelf or **Русский** in the reader settings to switch to Russian. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
 2. Drag a [supported file](#supported-formats) onto the shelf or select **Choose book** (Выбрать книгу). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
@@ -62,7 +62,8 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 
 - **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
-- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom. Tool sounds and page sounds have separate controls.
+- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom.
+- **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
 - **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
 
 | Action | Shortcut |
@@ -75,8 +76,27 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Return after a jump | R |
 | Zoom in, zoom out, reset | + / − / 0 |
 | Toggle text view | T |
+| Open the book map | M |
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
+
+## Sound controls
+
+The speaker in the upper-right corner works in both reading modes. Click or tap it to mute all sounds, including rain and fireplace ambience. Click again to restore your previous levels. Hover over the speaker or focus it with **Tab** to reveal the **Master volume** slider.
+
+For individual controls, open **Lighting and settings → Sound and feedback** in the 3D book or **Font and color → Sound and feedback** in text view.
+
+- **Book sounds** lets you adjust page turns and the sound of opening a book separately.
+- **Tool sounds** gives the highlighter, underline tool, pen, pencil, eraser and notes their own volume sliders and mute buttons. Press the play button beside an effect to hear a sample.
+- **Background sounds** lets you select rain, a fireplace or silence. Rain and fireplace each remember their own volume.
+
+## Book map
+
+Press **M** or tap the grid beside the progress slider. In text view the grid is beside the pin. The map keeps facing pages together and shows your marks. The filled page number identifies your reading position. The gold outline follows your selection.
+
+Use **← / →** to select a page, **Page Up / Page Down** to browse groups of spreads, or **Home / End** to reach the first or last page. When available, the chapter and **My places** menus take you to a section or a marked page in the map.
+
+Choose **Go here** or double-click a thumbnail to open that spread in the 3D book. To keep your current place, [pin a reference](#hold-a-page-with-a-virtual-finger) directly from the map or press **Esc** to close it.
 
 ## Hold a page with a virtual finger
 
