@@ -51,6 +51,7 @@ export interface Annotation {
   type: AnnotationType;
   color: string;
   data: AnnotationData;
+  revision?: string | null;
   updatedAt?: string;
   deletedAt?: string | null;
   createdAt: string;

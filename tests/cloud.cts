@@ -39,7 +39,36 @@ async function check() {
     assert.ok((await first.getBook(book.id)).book.archivedAt);
     await first.patchBook(book.id, { archivedAt: null });
     assert.equal((await second.getBook(book.id)).annotations.length, 2);
-    console.log("Empty and damaged sources, concurrent edits, stale deletion, archive and recovery OK");
+    const { revise, versionOf } = require("../src/lib/client/conflicts.ts");
+    const original = { ...mark, id: crypto.randomUUID(), type: "note", data: { text: "seed", x: .3, y: .2 } };
+    const edit = (source: typeof original, text: string) => revise(source, { ...source, data: { ...source.data, text } });
+    const note = async () => (await first.getBook(book.id)).annotations.find((m: typeof mark) => m.id === original.id);
+    await first.saveAnnotation(book.id, original);
+    const left = edit(original, "first"), right = edit(original, "second");
+    await first.saveAnnotation(book.id, left, [createdAt]);
+    assert.equal(await second.saveAnnotation(book.id, right, [createdAt]), "copy");
+    await second.saveAnnotation(book.id, right, [createdAt]);
+    assert.equal((await second.getBook(book.id)).annotations.length, 4);
+    assert.equal(await second.saveAnnotation(book.id, revise(original, null), [createdAt]), "rejected");
+    assert.equal((await note()).data.text, "first");
+    const tombstone = revise(left, null);
+    await first.saveAnnotation(book.id, tombstone, [versionOf(left)]);
+    const draft = edit(left, "delayed");
+    for (let i = 0; i < 2; i++) {
+      assert.equal(await second.saveAnnotation(book.id, draft, [versionOf(left)]), "draft");
+    }
+    assert.ok((await note()).deletedAt);
+    const history = await second.annotationHistory(book.id, original.id);
+    assert.equal(history.length, 3);
+    const pending = history.find((v: {draft?: boolean}) => v.draft);
+    assert.equal(pending.data.text, "delayed");
+    const restore = edit(tombstone, pending.data.text);
+    restore.deletedAt = null;
+    assert.equal(await first.saveAnnotation(book.id, restore, [versionOf(tombstone)], true), "write");
+    assert.equal((await note()).data.text, "delayed");
+    assert.equal(await second.saveAnnotation(book.id, edit(original, "stale"), [createdAt], true), "rejected");
+    assert.equal((await first.annotationHistory(book.id, original.id)).length, 4);
+    console.log("Encrypted history, replay, stale deletion, late draft, guarded restore and archive OK");
   } finally { await terminate(db); }
 }
 

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, RotateCcw } from "lucide-react";
+import NoteHistory from "./NoteHistory";
+import { revise, versionOf } from "@/lib/client/conflicts";
+import { Download, History, RotateCcw } from "lucide-react";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { getBook, patchBook, readerPath, saveAnnotation } from "@/lib/client/api";
 import { downloadBackup, parseBackup, planRestore } from "@/lib/client/backup";
@@ -16,6 +18,7 @@ export default function Notebook({ books, archived, refresh, onClose }: {
 }) {
   const { tr } = useLanguage();
   const router = useRouter();
+  const [history, setHistory] = useState<{ id: string; mark: Annotation } | null>(null);
   const [query, setQuery] = useState("");
   const [trash, setTrash] = useState(false);
   const [rows, setRows] = useState<{ book: BookMeta; annotations: Annotation[] }[]>([]);
@@ -70,7 +73,7 @@ export default function Notebook({ books, archived, refresh, onClose }: {
         .join(" ").toLowerCase().includes(query.trim().toLowerCase())).sort((a,b) => a.page - b.page),
   })).filter(g => g.marks.length);
 
-  return <Modal title={tr("Все пометки")} onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title={tr("Все пометки")} onClose={() => { if (!busy && !history) onClose(); }}>
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       <input className="field w-full" type="search" value={query} placeholder={tr("Книга, автор, цитата или заметка")}
         onChange={e => setQuery(e.target.value)} />
@@ -109,11 +112,16 @@ export default function Notebook({ books, archived, refresh, onClose }: {
             <span className="text-xs text-white/60">{tr(KIND[a.type])} · {tr("стр.")} {a.page}</span>
             <span className="line-clamp-3 break-words">{[a.data.quote, a.data.text, a.data.label].filter(Boolean).join(" · ")}</span>
           </button>
+          {a.type === "note" && <button className="icon-btn" aria-label={tr("История изменений")} title={tr("История изменений")}
+            onClick={() => setHistory({ id: book.id, mark: a })}><History size={16} /></button>}
           {trash && <button className="icon-btn" aria-label={tr("Восстановить")} onClick={() => run(async () => {
-            await saveAnnotation(book.id, { ...a, updatedAt: new Date().toISOString(), deletedAt: null }, [a.updatedAt ?? a.createdAt]);
+            const action = await saveAnnotation(book.id, revise(a, { ...a, deletedAt: null }), [versionOf(a)], true);
+            if (action !== "write") setMessage(tr("Пометка уже изменилась. Действие отменено."));
           })}><RotateCcw size={16} /></button>}
         </div>)}
       </section>)}
     </fieldset>
+    {history && <NoteHistory bookId={history.id} note={history.mark} onClose={() => setHistory(null)}
+      onRestored={() => { setTrash(false); setQuery(""); reload(n => n + 1); setMessage(tr("Версия восстановлена.")); }} />}
   </Modal>;
 }

@@ -5,7 +5,7 @@ import {
 } from "firebase/firestore";
 import config from "./firebase-config.json";
 import type { Annotation, BookMeta } from "../types";
-import { resolveWrite } from "./conflicts";
+import { resolveWrite, type NoteVersion } from "./conflicts";
 import { fingerprint, valid } from "./backup";
 import * as local from "./browser";
 
@@ -61,28 +61,36 @@ async function open(code: string) {
     const annotations = await Promise.all(notes.docs.map(read<Annotation>));
     return { book, annotations: annotations.sort((a,b) => a.createdAt.localeCompare(b.createdAt)) };
   }
-  async function saveAnnotation(id: string, a: Annotation, bases?: string[]) {
+  const history = (id: string, aid: string) => collection(doc(marks(id), aid), "history");
+  async function annotationHistory(id: string, aid: string) {
+    const snapshots = await getDocs(history(id, aid));
+    return Promise.all(snapshots.docs.map(read<NoteVersion>));
+  }
+  async function saveAnnotation(id: string, a: Annotation, bases?: string[], restore = false) {
     const target = doc(marks(id), a.id);
-    await runTransaction(db, async tx => {
+    return runTransaction(db, async tx => {
       const snap = await tx.get(target);
       const old = snap.exists() ? await read<Annotation>(snap) : undefined;
-      const action = resolveWrite(old, a, bases);
-      if (action === "skip") return;
-      if (action === "copy") {
-        const copy = { ...a, id: crypto.randomUUID() };
-        const dest = doc(marks(id), copy.id);
-        tx.set(dest, await seal(dest, copy));
-        return;
+      const action = resolveWrite(old, a, bases, restore);
+      if (action === "skip" || action === "rejected") return action;
+      if (action === "copy" || action === "draft") {
+        // A retried journal entry must not create another copy.
+        const key = a.revision ?? crypto.randomUUID();
+        const dest = doc(action === "copy" ? marks(id) : history(id, a.id), key);
+        if (!(await tx.get(dest)).exists()) {
+          const value = action === "copy" ? { ...a, id: key } : { ...a, draft: true };
+          tx.set(dest, await seal(dest, value));
+        }
+        return action;
       }
       if (old) {
         const revision = doc(collection(target, "history"));
         tx.set(revision, await seal(revision, old));
       }
       tx.set(target, await seal(target, a));
+      return action;
     });
   }
-  // Old journal entries lack a base revision. Never replay a blind cloud deletion.
-  const removeAnnotation = async () => {};
   const patchBook = (id: string, patch: Record<string, unknown>) => runTransaction(db, async tx => {
     const target = ref(id);
     const old = await read<BookMeta>(await tx.get(target));
@@ -150,7 +158,7 @@ async function open(code: string) {
       : [onSnapshot(books, refresh, error)];
     return () => { clearTimeout(timer); stop.forEach(unsubscribe => unsubscribe()); };
   }
-  return { verify, listBooks, getBook, patchBook, saveAnnotation, removeAnnotation,
+  return { verify, listBooks, getBook, annotationHistory, patchBook, saveAnnotation,
     uploadBook, downloadBook, deleteBook, importLocal, watch };
 }
 

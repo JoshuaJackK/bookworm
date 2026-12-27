@@ -1,5 +1,5 @@
 import { openDB } from "idb";
-import { cloudCode, isStatic, libraryKey, patchBook, deviceName, saveAnnotation, removeAnnotation } from "./api";
+import { cloudCode, isStatic, libraryKey, patchBook, deviceName, saveAnnotation } from "./api";
 import { Outbox, type Edit } from "./outbox";
 
 const identity = () => isStatic ? cloudCode() ?? "browser" : libraryKey();
@@ -30,19 +30,22 @@ export async function createJournal(id: string, status: (failed: boolean) => voi
   // of simultaneous requests without blocking the local journal.
   const waiters: (() => void)[] = [];
   let slots = 6;
-  const send = async ({ key, value, bases }: Edit) => {
+  const send = async ({ value, bases, restore }: Edit) => {
     if (owner !== identity()) throw new Error("Library changed");
     if (typeof value === "number") {
       const { book } = await patchBook(id, { lastPage: value, lastDevice: deviceName() });
       saved([book.lastPage, book.lastDevice].join("|"));
-    } else if (value) await saveAnnotation(id, value, bases);
-    else await removeAnnotation(id, key);
+      return undefined;
+    }
+    // Replay old unversioned deletions conservatively.
+    if (!value) return "rejected" as const;
+    return saveAnnotation(id, value, bases, restore);
   };
   const queue = new Outbox(journal, async edit => {
     if (slots) slots--;
     else await new Promise<void>(resolve => waiters.push(resolve));
     try {
-      await send(edit);
+      return await send(edit);
     } finally {
       const next = waiters.shift();
       if (next) next();

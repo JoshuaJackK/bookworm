@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useRef, useState, type RefObject } from "react";
+import { newRevision, revise, versionOf } from "@/lib/client/conflicts";
 import { overlay, type Outbox } from "@/lib/client/outbox";
 import type { Annotation } from "@/lib/types";
 
-type Change = { id: string; before: Annotation | null; after: Annotation | null };
+type Change = { expected: string; id: string; before: Annotation | null; after: Annotation | null };
 
 /** Оптимистичные изменения, очередь отправки на сервер и отмена/повтор. */
 export function useAnnotations(outbox: RefObject<Outbox | null>) {
@@ -20,27 +21,27 @@ export function useAnnotations(outbox: RefObject<Outbox | null>) {
   }, []);
 
   const apply = useCallback(
-    (id: string, value: Annotation | null) => {
-      const previous = ref.current.find(a => a.id === id);
-      const base = previous?.updatedAt ?? previous?.createdAt;
-      const now = new Date(Math.max(Date.now(), base ? Date.parse(base) + 1 : 0)).toISOString();
-      if (!value && previous) value = { ...previous, deletedAt: now, updatedAt: now };
-      else if (value && previous) value = { ...value, updatedAt: now, deletedAt: value.deletedAt ?? null };
-      else if (value) value = { ...value, updatedAt: value.updatedAt ?? value.createdAt, deletedAt: value.deletedAt ?? null };
-      const rest = ref.current.filter((a) => a.id !== id);
-      put(value ? [...rest, value] : rest);
-      outbox.current!.add({ key: id, value, bases: base ? [base] : [] });
+    (id: string, value: Annotation | null, source?: Annotation, restore = false) => {
+      const next = source ? revise(source, value) : value && {
+        ...value, updatedAt: value.updatedAt ?? value.createdAt, deletedAt: value.deletedAt ?? null,
+      };
+      if (!next) return;
+      const rest = ref.current.filter(a => a.id !== id);
+      put([...rest, next]);
+      outbox.current!.add({ key: id, value: next, bases: source ? [versionOf(source)] : [], restore });
+      return versionOf(next);
     },
     [outbox, put],
   );
 
   const commit = useCallback(
-    (id: string, after: Annotation | null) => {
-      const before = ref.current.find((a) => a.id === id) ?? null;
-      past.current.push({ id, before, after });
+    (id: string, after: Annotation | null, source?: Annotation, restore = false) => {
+      const before = ref.current.find(a => a.id === id);
+      const expected = apply(id, after, source ?? before, restore);
+      if (!expected) return;
+      past.current.push({ id, before: before ?? null, after, expected });
       future.current = [];
       setHistory({ undo: true, redo: false });
-      apply(id, after);
     },
     [apply],
   );
@@ -59,12 +60,7 @@ export function useAnnotations(outbox: RefObject<Outbox | null>) {
           return;
         }
       }
-      const id =
-        typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
-              (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16),
-            );
+      const id = newRevision();
       commit(id, { ...a, id, createdAt: new Date().toISOString() });
     },
     [commit],
@@ -74,9 +70,17 @@ export function useAnnotations(outbox: RefObject<Outbox | null>) {
     (redo: boolean) => {
       const change = (redo ? future : past).current.pop();
       if (!change) return;
-      (redo ? past : future).current.push(change);
+      const current = ref.current.find(a => a.id === change.id);
+      if (current && versionOf(current) === change.expected) {
+        const value = redo ? change.after : change.before;
+        const expected = apply(change.id, value, current, !!current.deletedAt && !!value && !value.deletedAt);
+        if (expected) {
+          (redo ? past : future).current.push({ ...change, expected });
+          const next = (redo ? future : past).current.findLast(item => item.id === change.id);
+          if (next) next.expected = expected;
+        }
+      }
       setHistory({ undo: past.current.length > 0, redo: future.current.length > 0 });
-      apply(change.id, redo ? change.after : change.before);
     },
     [apply],
   );

@@ -59,11 +59,23 @@ export const annotations = pgTable(
     type: text("type").notNull(),
     color: text("color").notNull(),
     data: jsonb("data").notNull(),
+    revision: uuid("revision"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [primaryKey({ columns: [t.bookId, t.id] }), index("annotations_book_idx").on(t.bookId)],
+);
+
+export const annotationHistory = pgTable(
+  "annotation_history",
+  {
+    bookId: uuid("book_id").notNull().references(() => books.id, { onDelete: "cascade" }),
+    annotationId: uuid("annotation_id").notNull(),
+    id: uuid("id").defaultRandom().notNull(),
+    snapshot: jsonb("snapshot").notNull(),
+  },
+  t => [primaryKey({ columns: [t.bookId, t.annotationId, t.id] })],
 );
 
 export const settings = pgTable("settings", {

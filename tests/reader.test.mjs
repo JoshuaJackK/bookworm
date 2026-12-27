@@ -1,4 +1,4 @@
-import { resolveWrite } from "../src/lib/client/conflicts.ts";
+import { resolveWrite, revise, versionOf } from "../src/lib/client/conflicts.ts";
 import { textAnchor } from "../src/lib/client/pdf.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -147,8 +147,8 @@ test("a second device cannot erase a concurrent edit or overwrite it on retry", 
   const remove = { ...base, deletedAt: "2030-01-01T00:00:02Z", updatedAt: "2030-01-01T00:00:02Z" };
   assert.equal(resolveWrite(base, a, [base.updatedAt]), "write");
   assert.equal(resolveWrite(a, b, [base.updatedAt]), "copy");
-  assert.equal(resolveWrite(a, remove, [base.updatedAt]), "skip");
-  assert.equal(resolveWrite(remove, b, [base.updatedAt]), "copy");
+  assert.equal(resolveWrite(a, remove, [base.updatedAt]), "rejected");
+  assert.equal(resolveWrite(remove, b, [base.updatedAt]), "draft");
   assert.equal(resolveWrite(a, a, [base.updatedAt]), "skip");
   assert.equal(resolveWrite(a, remove, [a.updatedAt]), "write");
 });
@@ -170,4 +170,27 @@ test("checksum catches valid-looking edits, legacy files still load, tombstones 
 test("reverse selections preserve surrounding text", () => {
   assert.deepEqual(textAnchor("before a b after".split(" ").map(t => ({ t })), 2, 1),
     { prefix: "before", quote: "a b", suffix: "after" });
+});
+
+test("editor retains opening revision despite a remote snapshot and equal device clocks", () => {
+  const opened = copy.annotations[1];
+  const remote = revise(opened, { ...opened, data: { ...opened.data, text: "remote" } });
+  const mine = { ...revise(opened, opened), updatedAt: remote.updatedAt };
+  assert.notEqual(versionOf(remote), versionOf(mine));
+  assert.equal(resolveWrite(remote, mine, [versionOf(opened)]), "copy");
+  assert.equal(resolveWrite(remote, revise(opened, null), [versionOf(opened)]), "rejected");
+  const removed = revise(remote, null);
+  assert.equal(resolveWrite(removed, mine, [versionOf(opened)]), "draft");
+  assert.equal(resolveWrite(removed, mine, [versionOf(removed)]), "draft");
+  assert.equal(resolveWrite(removed, mine, [versionOf(removed)], true), "write");
+  assert.equal(resolveWrite(removed, mine, [versionOf(opened)], true), "rejected");
+});
+
+test("a rejected queued deletion schedules reconciliation after overlay removal", async () => {
+  const { queue } = setup(async () => "rejected");
+  const results = [];
+  queue.onSettled = (edit, result) => results.push([queue.pending.has(edit.key), result]);
+  queue.add({ key: marks[1].id, value: revise(marks[1], null), bases: [marks[1].createdAt] });
+  await tick();
+  assert.deepEqual(results, [[false, "rejected"]]);
 });

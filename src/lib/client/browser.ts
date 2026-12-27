@@ -1,4 +1,4 @@
-import { resolveWrite } from "./conflicts";
+import { newRevision, resolveWrite, type NoteVersion } from "./conflicts";
 import { openDB, type DBSchema } from "idb";
 import type { Annotation, BookMeta } from "../types";
 import type { Settings } from "./settings";
@@ -6,14 +6,22 @@ import type { Settings } from "./settings";
 interface Library extends DBSchema {
   books: { key: string; value: BookMeta };
   files: { key: string; value: Blob };
+  history: { key: [string, string, string]; value: NoteVersion };
   marks: { key: [string, string]; value: Annotation };
 }
 function connect() {
-  return openDB<Library>("bookworm-library", 1, {
-    upgrade(db) {
-      db.createObjectStore("books");
-      db.createObjectStore("files");
-      db.createObjectStore("marks");
+  return openDB<Library>("bookworm-library", 2, {
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) {
+        db.createObjectStore("books");
+        db.createObjectStore("files");
+        db.createObjectStore("marks");
+      }
+      if (oldVersion < 2) db.createObjectStore("history");
+    },
+    blocking(_, __, event) {
+      (event.target as IDBDatabase).close();
+      connection = undefined;
     },
   });
 }
@@ -43,20 +51,31 @@ export async function patchBook(id: string, patch: Record<string, unknown>) {
 }
 
 export async function deleteBook(id: string) {
-  const tx = (await library()).transaction(["books", "files", "marks"], "readwrite");
+  const tx = (await library()).transaction(["books", "files", "marks", "history"], "readwrite");
   await Promise.all([tx.objectStore("files").delete(id), tx.objectStore("books").delete(id),
-    tx.objectStore("marks").delete(range(id)), tx.done]);
+    tx.objectStore("history").delete(range(id)), tx.objectStore("marks").delete(range(id)), tx.done]);
 }
-export async function saveAnnotation(id: string, mark: Annotation, bases?: string[]) {
-  const tx = (await library()).transaction("marks", "readwrite");
-  const old = await tx.store.get([id, mark.id]);
-  const action = resolveWrite(old, mark, bases);
-  if (action === "copy") mark = { ...mark, id: crypto.randomUUID() };
-  if (action !== "skip") await tx.store.put(mark, [id, mark.id]);
+export async function annotationHistory(id: string, aid: string) {
+  return (await library()).getAll("history", IDBKeyRange.bound([id, aid, ""], [id, aid, "\uffff"]));
+}
+
+export async function saveAnnotation(id: string, mark: Annotation, bases?: string[], restore = false) {
+  const tx = (await library()).transaction(["marks", "history"], "readwrite");
+  const marks = tx.objectStore("marks"), history = tx.objectStore("history");
+  const old = await marks.get([id, mark.id]);
+  const action = resolveWrite(old, mark, bases, restore);
+  if (action === "write") {
+    if (old?.type === "note") await history.add(old, [id, mark.id, newRevision()]);
+    await marks.put(mark, [id, mark.id]);
+  } else if (action === "draft") {
+    await history.put({ ...mark, draft: true }, [id, mark.id, mark.revision ?? newRevision()]);
+  } else if (action === "copy") {
+    const key = mark.revision ?? newRevision();
+    if (!await marks.getKey([id, key])) await marks.add({ ...mark, id: key }, [id, key]);
+  }
   await tx.done;
+  return action;
 }
-export const removeAnnotation = async (id: string, aid: string) =>
-  (await library()).delete("marks", [id, aid]);
 
 // useSettings already persists preferences in localStorage.
 export const loadSettings = async (): Promise<Partial<Settings> | null> => null;
@@ -64,7 +83,7 @@ export const storeSettings = async () => {};
 
 export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
   progress: (p: number) => void) {
-  const book: BookMeta = { ...meta, id: crypto.randomUUID(), size: file.size, chunkCount: 1,
+  const book: BookMeta = { ...meta, id: newRevision(), size: file.size, chunkCount: 1,
     createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "" };
   const tx = (await library()).transaction(["books", "files"], "readwrite");
   await Promise.all([tx.objectStore("files").add(file, book.id),

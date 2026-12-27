@@ -1,6 +1,7 @@
 "use client";
 
 import { translate as tr } from "@/lib/client/i18n";
+import type { WriteAction, NoteVersion } from "./conflicts";
 import { Annotation, BookMeta, CHUNK_SIZE } from "@/lib/types";
 import type { Settings } from "./settings";
 
@@ -79,11 +80,12 @@ export const patchBook = (id: string, patch: Record<string, unknown>) =>
 
 export const deleteBook = (id: string) => call(`/api/books/${id}`, { method: "DELETE" });
 
-export const saveAnnotation = (bookId: string, a: Annotation, bases?: string[]) =>
-  call(`/api/books/${bookId}/annotations`, json("PUT", { ...a, bases }));
+export const annotationHistory = (bookId: string, aid: string) =>
+  call<NoteVersion[]>(`/api/books/${bookId}/annotations?aid=${encodeURIComponent(aid)}`);
 
-export const removeAnnotation = (bookId: string, id: string) =>
-  call(`/api/books/${bookId}/annotations?aid=${id}`, { method: "DELETE" });
+export const saveAnnotation = (bookId: string, a: Annotation, bases?: string[], restore = false) =>
+  call<{ action: WriteAction }>(`/api/books/${bookId}/annotations`, json("PUT", { ...a, bases, restore }))
+    .then(result => result.action);
 
 export const loadSettings = () =>
   call<{ settings: Partial<Settings> | null }>("/api/settings").then((r) => r.settings);

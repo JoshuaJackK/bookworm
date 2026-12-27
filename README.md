@@ -118,6 +118,17 @@ Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** o
 
 Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and archived Firestore books. An archive retains the file and still uses cloud storage.
 
+### Note history and conflicts
+
+Select the clock icon beside a note in **Notes**, **All annotations** or **Trash**. Review the text and color, then choose **Restore version**. The current version stays in history. If the note changes while you are reviewing it, refresh the history before trying again.
+
+- Concurrent edits keep both texts as separate notes. The second copy is listed in **Notes** even when the page markers overlap.
+- If a note changed while the editor was open, review its new text before confirming deletion. A deletion sent from a disconnected device cannot erase a newer revision.
+- A late edit to a deleted note appears as a draft under **All annotations → Trash → Version history**. Restore it explicitly to put it back on the page.
+- History follows the storage backend. Firestore history uses the existing encrypted revisions. Browser and SQL history start with the first saved change after this update. JSON exports contain current annotations including deleted ones. Earlier revisions and drafts stay in the source library.
+
+### Portable backups
+
 For one open book, use **Contents and notes → Notes** (Оглавление и заметки → Заметки).
 
 1. Choose **Save JSON** (Сохранить JSON). The versioned backup contains the current page, bookmarks, margin notes, highlights, underlines, pen and pencil strokes. Markdown remains available for a readable outline.
@@ -165,7 +176,7 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, back up the database and apply pending [SQL migrations](drizzle) in numeric order through [0002](drizzle/0002_portable_marks.sql), then run `npm run build` and `npm start`. Treat library codes as private access credentials.
+Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, back up the database and apply pending [SQL migrations](drizzle) in numeric order through [0003](drizzle/0003_note_history.sql), then run `npm run build` and `npm start`. Treat library codes as private access credentials.
 
 | Command | Purpose |
 | --- | --- |
@@ -173,6 +184,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, failed imports, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
+| `node tests/history.mjs` | Check history and recovery in Chrome after building Pages. Use `firebase emulators:exec --only firestore --project demo-bookworm "node tests/history.mjs"` to include two isolated browsers with local Firestore. |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
 | `npm run build` | Build the Next.js server edition |
 

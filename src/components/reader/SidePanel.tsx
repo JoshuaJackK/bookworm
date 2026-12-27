@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/lib/client/i18n";
 import { KIND } from "@/lib/client/markLabels";
-import { Download, Pin, Trash2, X } from "lucide-react";
+import { History, Download, Pin, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
 import { findRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
@@ -94,6 +94,7 @@ export default function SidePanel({
   onJump,
   onUpdate,
   onDelete,
+  onHistory,
   onBackup,
   onRestore,
   held,
@@ -109,7 +110,8 @@ export default function SidePanel({
   title: string;
   onJump: (page: number, rects?: Rect[]) => void;
   onUpdate: (a: Annotation) => void;
-  onDelete: (id: string) => void;
+  onDelete: (a: Annotation) => void;
+  onHistory: (a: Annotation) => void;
   onBackup: () => void;
   onRestore: (file: File) => Promise<void>;
   held: number | null;
@@ -215,7 +217,7 @@ export default function SidePanel({
                   aria-label={held === m.page ? tr("Открепить стр. {0}", m.page) : tr("Закрепить стр. {0}", m.page)}>
                   <Pin size={15} />
                 </button>
-                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(m.id)} aria-label={tr("Удалить")}>
+                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(m)} aria-label={tr("Удалить")}>
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -256,7 +258,9 @@ export default function SidePanel({
                   {a.data.quote && <span className="line-clamp-3 block font-['PT_Serif'] text-sm italic">«{a.data.quote}»</span>}
                   {a.data.text && <span className="block whitespace-pre-wrap font-['Caveat'] text-xl leading-6">{a.data.text}</span>}
                 </button>
-                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(a.id)} aria-label={tr("Удалить")}>
+                {a.type === "note" && <button className="icon-btn !h-8 !w-8" aria-label={tr("История изменений")}
+                  title={tr("История изменений")} onClick={() => onHistory(a)}><History size={16} /></button>}
+                <button className="icon-btn !h-8 !w-8" onClick={() => onDelete(a)} aria-label={tr("Удалить")}>
                   <Trash2 size={15} />
                 </button>
               </div>

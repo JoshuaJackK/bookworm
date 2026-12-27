@@ -22,6 +22,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
+import { versionOf } from "@/lib/client/conflicts";
 import { createJournal } from "@/lib/client/journal";
 import { overlay, type Outbox } from "@/lib/client/outbox";
 import { downloadBackup, fingerprint, restore } from "@/lib/client/backup";
@@ -38,6 +39,7 @@ import type { BookScene, Tool } from "@/lib/three/BookScene";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { INK_COLORS, MARK_COLORS, NoteEditor } from "./Popovers";
 import ReadingMode from "./ReadingMode";
+import NoteHistory from "../NoteHistory";
 import SinglePage from "./SinglePage";
 import HeldPage from "./HeldPage";
 import BookMap from "./BookMap";
@@ -102,6 +104,8 @@ export default function Reader({ id }: { id: string }) {
     eraser: "#eceae4",
   });
   const [width, setWidth] = useState(0.004);
+  const refreshMarks = useRef<() => void>(() => {});
+  const [historyNote, setHistoryNote] = useState<Annotation | null>(null);
   const [note, setNote] = useState<NoteDraft | null>(null);
   const [returnTo, setReturnTo] = useState<number | null>(null);
   const [remote, setRemote] = useState<{ page: number; device: string } | null>(null);
@@ -114,11 +118,7 @@ export default function Reader({ id }: { id: string }) {
   const digest = useRef("");
   const position = useRef(1);
   const notes = useAnnotations(outbox);
-  const { create, update: commitMark, step, snapshot } = notes;
-  const commit = useCallback((key: string, mark: Annotation | null) => {
-    if (!mark && cloudCode()) setToast(tr("Пометка перемещена в общую корзину."));
-    commitMark(key, mark);
-  }, [commitMark, tr]);
+  const { create, update: commit, step, snapshot } = notes;
 
   const settingsRef = useRef<Prefs>(settings);
   const createRef = useRef(create);
@@ -256,11 +256,21 @@ export default function Reader({ id }: { id: string }) {
   /* ---------- синхронизация ---------- */
   useEffect(() => {
     if (!store) return;
+    let sequence = 0;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const queue = outbox.current!;
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(poll, ms);
+    };
     const poll = async () => {
       if (document.visibilityState !== "visible") return;
+      const request = ++sequence;
       const apply = snapshot();
       try {
         const data = await getBook(id);
+        if (stopped || request !== sequence) return;
         apply(data.annotations);
         const stamp = `${data.book.lastPage}|${data.book.lastDevice}`;
         if (stamp !== seen.current) {
@@ -268,18 +278,33 @@ export default function Reader({ id }: { id: string }) {
           if (data.book.lastDevice && data.book.lastDevice !== deviceName()) setRemote({ page: data.book.lastPage, device: data.book.lastDevice });
         }
       } catch {
-        /* нет сети — попробуем в следующий раз */
+        if (!stopped && request === sequence) schedule(5000);
       }
     };
+    // Snapshots can arrive while optimistic edits still mask the server result.
+    // Reconcile after journal removal, including a rejected write with no new snapshot.
+    queue.onSettled = (edit, result) => {
+      if (result === "copy") setToast(tr("Сохранены обе версии. Копия доступна в заметках."));
+      if (result === "draft") setToast(tr("Заметка удалена. Правка сохранена в истории корзины."));
+      if (result === "rejected") setToast(tr("Пометка уже изменилась. Действие отменено."));
+      if (result === "write" && typeof edit.value === "object" && edit.value?.deletedAt && cloudCode())
+        setToast(tr("Пометка перемещена в общую корзину."));
+      schedule(120);
+    };
+    refreshMarks.current = poll;
+    void poll();
     const stop = watchCloud(id, poll, () => setToast(tr("Синхронизация прервана. Проверьте подключение.")));
-    const timer = stop ? undefined : setInterval(poll, 5000);
+    const interval = stop ? undefined : setInterval(poll, 5000);
     const changed = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
     window.addEventListener("storage", changed);
     document.addEventListener("visibilitychange", poll);
     window.addEventListener("focus", poll);
     return () => {
       stop?.();
-      clearInterval(timer);
+      stopped = true;
+      queue.onSettled = undefined;
+      clearTimeout(timer);
+      clearInterval(interval);
       window.removeEventListener("storage", changed);
       document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("focus", poll);
@@ -460,8 +485,12 @@ export default function Reader({ id }: { id: string }) {
 
   const saveNote = (text: string, color: string) => {
     if (!note) return;
-    if (note.existing) commit(note.existing.id, { ...note.existing, color, data: { ...note.existing.data, text } });
-    else create({ page: note.page, type: "note", color, data: { x: note.px, y: note.py, text } });
+    if (note.existing) {
+      const source = note.existing;
+      if (source.data.text !== text || source.color !== color) {
+        commit(source.id, { ...source, color, data: { ...source.data, text } }, source);
+      }
+    } else create({ page: note.page, type: "note", color, data: { x: note.px, y: note.py, text } });
     setNote(null);
   };
 
@@ -681,8 +710,9 @@ export default function Reader({ id }: { id: string }) {
                 setReading(false);
                 jump(p, rects);
               }}
-              onUpdate={(a) => commit(a.id, a)}
-              onDelete={(aid) => commit(aid, null)}
+              onUpdate={(a) => commit(a.id, a, a)}
+              onDelete={a => commit(a.id, null, a)}
+              onHistory={setHistoryNote}
             />
           )}
           {mapOpen && <BookMap store={store} current={page} held={held} outline={outline}
@@ -706,6 +736,9 @@ export default function Reader({ id }: { id: string }) {
         </>
       )}
 
+      {historyNote && <NoteHistory bookId={id} note={historyNote} onClose={() => setHistoryNote(null)}
+        pending={() => !!outbox.current?.pending.has(historyNote.id)}
+        onRestored={() => { refreshMarks.current(); setToast(tr("Версия восстановлена.")); }} />}
       {note && (
         <NoteEditor
           key={note.existing?.id ?? `${note.page}-${note.px}-${note.py}`}
@@ -720,7 +753,15 @@ export default function Reader({ id }: { id: string }) {
           onDelete={
             note.existing
               ? () => {
-                  commit(note.existing!.id, null);
+                  const original = note.existing!;
+                  const current = notes.ref.current.find(a => a.id === original.id);
+                  if (!current || current.deletedAt) {
+                    setToast(tr("Пометка уже изменилась. Действие отменено."));
+                  } else {
+                    if (versionOf(current) !== versionOf(original) &&
+                        !window.confirm(tr("Заметка изменилась. Удалить обновлённый текст?") + "\n\n" + current.data.text)) return;
+                    commit(current.id, null, current);
+                  }
                   setNote(null);
                 }
               : undefined
@@ -752,7 +793,7 @@ export default function Reader({ id }: { id: string }) {
         {tr("Есть несохранённые изменения. Можно выгрузить JSON в заметках.")}
         <button className="btn-gold" onClick={() => outbox.current?.retry()}>{tr("Повторить запись")}</button>
       </div>}
-      {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 -translate-x-1/2 whitespace-nowrap rounded-full px-4 py-2 text-sm">{toast}</div>}
+      {toast && <div className="glass rise pointer-events-none absolute left-1/2 top-16 z-40 max-w-[94vw] w-max -translate-x-1/2 rounded-2xl px-4 py-2 text-center text-sm">{toast}</div>}
     </main>
   );
 }

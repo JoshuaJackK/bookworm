@@ -1,6 +1,7 @@
+import type { WriteAction } from "./conflicts";
 import type { Annotation } from "../types";
 
-export type Edit = { key: string; value: Annotation | null | number; bases?: string[] };
+export type Edit = { key: string; value: Annotation | null | number; bases?: string[]; restore?: boolean };
 export type Journal = {
   put: (edit: Edit) => Promise<void>;
   remove: (key: string) => Promise<void>;
@@ -8,16 +9,17 @@ export type Journal = {
 
 // Serialize writes per record. A newer edit always supersedes a failed one.
 export class Outbox {
+  onSettled?: (edit: Edit, result?: WriteAction) => void;
   pending = new Map<string, Edit>();
   private running = new Set<string>();
   private failed = new Set<string>();
   private journal: Journal;
-  private send: (edit: Edit) => Promise<void>;
+  private send: (edit: Edit) => Promise<WriteAction | undefined>;
   private changed: (failed: boolean) => void;
   private disk = new Map<string, Promise<void>>();
   revision = 0;
 
-  constructor(journal: Journal, send: (edit: Edit) => Promise<void>, changed: (failed: boolean) => void) {
+  constructor(journal: Journal, send: (edit: Edit) => Promise<WriteAction | undefined>, changed: (failed: boolean) => void) {
     this.journal = journal;
     this.send = send;
     this.changed = changed;
@@ -36,7 +38,12 @@ export class Outbox {
   add(edit: Edit) {
     this.revision++;
     const previous = this.pending.get(edit.key);
-    if (edit.bases && previous?.bases) edit.bases = [...new Set([...previous.bases, ...edit.bases])];
+    // Only chain revisions actually derived from the pending value.
+    const prior = previous?.value;
+    if (prior && typeof prior !== "number" && edit.bases?.includes(prior.revision ?? prior.updatedAt ?? prior.createdAt)) {
+      edit.bases = [...new Set([...(previous?.bases ?? []), ...edit.bases])];
+      if (previous?.restore && edit.value && typeof edit.value !== "number" && !edit.value.deletedAt) edit.restore = true;
+    }
     this.pending.set(edit.key, edit);
     this.write(edit.key, () => this.journal.put(edit));
     void this.flush(edit.key);
@@ -53,8 +60,9 @@ export class Outbox {
       while (this.pending.has(key)) {
         await this.disk.get(key);
         const edit = this.pending.get(key)!;
+        let result: WriteAction | undefined;
         try {
-          await this.send(edit);
+          result = await this.send(edit);
         } catch {
           if (this.pending.get(key) !== edit) continue;
           this.failed.add(key);
@@ -70,6 +78,7 @@ export class Outbox {
         this.pending.delete(key);
         this.revision++;
         this.changed(this.failed.size > 0);
+        this.onSettled?.(edit, result);
       }
     } finally {
       this.running.delete(key);
