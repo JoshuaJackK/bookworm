@@ -67,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   room: "walnut",
   brightness: 1,
   warmth: 0,
-  followLamp: false,
+  followLamp: true,
   tilt: 16,
   sound: true,
   audioEnabled: true,

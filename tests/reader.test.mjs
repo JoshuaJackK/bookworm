@@ -8,6 +8,103 @@ import { backup, restore, fingerprint } from "../src/lib/client/backup.ts";
 import { regionAt } from "../src/lib/client/smartZoom.ts";
 import { mapBlock } from "../src/lib/client/bookMap.ts";
 import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
+import { dragTurn, gutterX, hinge, pageBow, pageHeight, pageSpan, pageStacks, turnBatches } from "../src/lib/three/pageShape.ts";
+
+test("the edge contains one leaf for each pair of pages including an odd last page", () => {
+  for (const pages of [1, 2, 3, 7, 33, 34, 35, 300, 1025]) {
+    const total = Math.ceil(pages / 2);
+    const first = pageStacks(pages, 0);
+    assert.equal(first.thL, 0);
+    assert.equal(first.right, total);
+    for (let page = 1; page <= pages; page++) {
+      const turned = Math.floor(page / 2);
+      const { left, right, thL, thR } = pageStacks(pages, turned);
+      assert.equal(left, turned);
+      assert.equal(right, total - turned);
+      assert.ok(Math.abs(thL + thR - first.thR) < 1e-10);
+      assert.ok(Math.abs(thL / first.thR - turned / total) < 1e-10);
+      if (page === pages) assert.equal(right, pages % 2);
+    }
+  }
+  assert.equal(pageStacks(34, 17).thR, 0);
+});
+
+test("the same lifted leaf is counted once during hover, forward and backward turns", () => {
+  const turning = pageStacks(34, 1, [{ dir: 1, t: 0.5, leaves: 1 }]);
+  assert.equal(turning.left, 0);
+  assert.equal(turning.right, 16);
+  assert.deepEqual(pageStacks(34, 0, [], 1), turning);
+  assert.deepEqual(pageStacks(34, 1, [], -1), turning);
+  assert.deepEqual(pageStacks(34, 0, [{ dir: -1, t: 0.5, leaves: 1 }]), turning);
+});
+
+test("long jumps keep the full page range and transfer only the leaves between the two spreads", () => {
+  for (const [from, target] of [[0, 17], [17, 0], [4, 14], [13, 2], [1, 2], [7, 6]]) {
+    const dir = Math.sign(target - from);
+    const batches = turnBatches(from, target);
+    assert.equal(batches.length, Math.min(6, Math.abs(target - from)));
+    let cursor = from;
+    for (const batch of batches) {
+      const next = cursor + dir * batch.leaves;
+      assert.equal(batch.frontPage, Math.min(cursor, next) * 2 + 1);
+      assert.equal(batch.backPage, Math.max(cursor, next) * 2);
+      cursor = next;
+    }
+    assert.equal(cursor, target);
+    let lastLeft = from;
+    for (let i = 0; i <= 20; i++) {
+      const t = dir === 1 ? i / 20 : 1 - i / 20;
+      const active = batches.map(({ leaves }) => ({ dir, leaves, t }));
+      const { left, right } = pageStacks(34, target, active);
+      assert.equal(left + right + active.length, 17);
+      assert.ok(left >= 0 && right >= 0);
+      assert.ok(dir * (left - lastLeft) >= 0);
+      if (i === 0) assert.equal(left, from - (dir < 0 ? active.length : 0));
+      if (i === 20) assert.equal(left, target - (dir > 0 ? active.length : 0));
+      lastLeft = left;
+    }
+  }
+});
+
+test("an empty inside cover stays flat, without an artificial page block", () => {
+  for (const open of [0, 0.25, 1]) {
+    for (const s of [0, 0.1, 0.5, 1]) {
+      assert.equal(pageHeight(s, 0, 0.5, open), 0);
+      assert.equal(pageBow(s, open, 0), 0);
+    }
+  }
+});
+
+test("page blocks meet at the binding and fold flat at either end of a book", () => {
+  for (const left of [0.012, 0.091, 0.17]) {
+    const right = 0.182 - left;
+    const closed = hinge(left, right, 0);
+    assert.equal(Math.abs(closed.x), 0);
+    assert.equal(closed.front, left);
+    assert.equal(closed.back, right);
+    const opened = hinge(left, right, 1);
+    assert.ok(Math.abs(opened.front - opened.back) < 1e-10);
+    assert.equal(opened.x + gutterX(right, left, 1), 0);
+    for (let i = 0; i <= 72; i++) {
+      const s = i / 72;
+      assert.equal(pageBow(s, 0, left), 0);
+      assert.equal(pageSpan(s, left, 0), s);
+      assert.equal(pageHeight(s, left, 0.5, 0), left);
+      assert.ok(pageHeight(s, left, -0.5, 1) >= 0);
+      if (i) assert.ok(pageSpan(s, left, 1) > pageSpan((i - 1) / 72, left, 1));
+    }
+  }
+});
+
+test("grabbing a flying page preserves progress and a drag works in both directions", () => {
+  for (const t of [0, 0.2, 0.5, 0.69, 1]) {
+    assert.ok(Math.abs(dragTurn(t, 0, 0.9) - t) < 1e-9);
+    assert.ok(dragTurn(t, 0.1, 0.9) >= t);
+    assert.ok(dragTurn(t, -0.1, 0.9) <= t);
+    assert.equal(dragTurn(t, 2, 0), 1);
+    assert.equal(dragTurn(t, -2, 0), 0);
+  }
+});
 
 test("master and group switches preserve individual levels and mute both effects and ambience", () => {
   const s = sanitize({ volume: 0.5, ambience: "rain", mix: {

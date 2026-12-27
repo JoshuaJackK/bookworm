@@ -240,7 +240,7 @@ export function paperFibres() {
 }
 
 /** Срез тетрадей с неодинаковой толщиной листов. */
-export function pageEdges(paper: string, vertical = false) {
+export function pageEdges(paper: string, vertical = false, leavesPerTile?: number) {
   const c = makeCanvas(512, 512);
   const ctx = c.getContext("2d")!;
   const r = rng(11);
@@ -251,7 +251,7 @@ export function pageEdges(paper: string, vertical = false) {
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, 512, 512);
   for (let y = 0, leaf = 0; y < 512; leaf++) {
-    const height = 4 + r() * 4;
+    const height = leavesPerTile ? 512 / leavesPerTile : 4 + r() * 4;
     ctx.fillStyle = `rgba(102,61,18,${r() * 0.22})`;
     ctx.fillRect(0, y, 512, height);
     ctx.fillStyle = `rgba(56,33,16,${leaf % 6 === 0 ? 0.65 : 0.22 + r() * 0.28})`;

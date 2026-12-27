@@ -11,6 +11,8 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 
 **[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
+[Tom’s Hardware covered Bookworm](https://www.tomshardware.com/software/applications/open-source-web-app-turns-pdfs-and-epubs-into-3d-books-you-can-leaf-through-in-a-browser-bookworm-supports-annotations-bookmarks-and-encrypted-multi-device-sync) on December 27, 2026. Andrew Heinzman explores the page turns, lighting, reading shortcuts and options for syncing across devices.
+
 ## Watch the Bookworm demo
 
 https://github.com/user-attachments/assets/a03b2edc-7f04-478e-ae2b-09d0d530532b
@@ -60,9 +62,9 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 
 ![Bookworm displaying a PDF on a wooden desk under warm lamplight](docs/reader.jpg)
 
-- **Paper and light.** Choose a paper tone, change the desk surface, and adjust the angle and warmth of the light.
+- **[The 3D book](#turning-pages-in-3d).** Lift a corner, drag a page across the binding or catch it mid-turn. Adjust the book’s tilt and lighting independently.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
-- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. The reader tracks the selected word as you zoom.
+- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color.
 - **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
 - **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
 - **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
@@ -81,6 +83,14 @@ The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up
 | Open the book map | M |
 | Search | Ctrl or Cmd + F |
 | Undo / redo | Ctrl or Cmd + Z / Shift + Ctrl or Cmd + Z |
+
+## Turning pages in 3D
+
+Select the hand tool (**V**) and move the pointer near an outer corner to lift it. Drag across the binding to turn the page. You can catch a single page while it’s moving and pull it back. For instant turns, enable **Reduce motion**.
+
+Each sheet has two sides. In a 34-page book, all 17 sheets start on the right, with just the inside cover on the left. Turn to pages 2–3 and one sheet rests on the left, leaving 16 on the right. For very thick books, Bookworm limits the total height of the stack while keeping both sides in proportion.
+
+Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The desk stays still as you tilt the book or move the pointer. The lamp follows the pointer by default. Turn off **Follow the pointer** to keep the light in place.
 
 ## Note tabs
 
@@ -198,7 +208,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 
 | Command | Purpose |
 | --- | --- |
-| `npm test` | Check annotation geometry, JSON round trips, conflict handling, word selection and translation coverage |
+| `npm test` | Check page geometry, sheet counts, drag gestures, annotations, JSON round trips, conflicts and translations |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, failed imports, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
