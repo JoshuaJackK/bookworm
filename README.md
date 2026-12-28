@@ -254,6 +254,16 @@ Sync uses the SHA-256 fingerprint, reading position and timestamp, and annotatio
 
 Removing a book on one device leaves synced reading data intact. Add the file again to reconnect it. Disconnecting on GitHub Pages returns to the local profile. To reopen a linked profile you need its code. Keep your originals or encrypted backups outside browser storage.
 
+### Change your sync code and link
+
+1. Let pending changes sync on all your devices. Keep a [library backup](#full-library-backup) on a trusted device.
+2. On that device, open **Sync devices → Change code and link → Confirm change**. Keep the tab open until Bookworm displays the new code. If the connection drops, retry the change in the same browser profile before clearing any site data.
+3. Save the new code. Use **Copy code** or the link button to reconnect your other devices. Enter the new code while the previous profile is still selected to keep its local books and pending edits. On a fresh device, add the same book files as usual.
+
+Once the change finishes, the service rejects the old code and every link containing it. Reading positions, annotations, bookmarks, deleted marks and revision history transfer together, including records for books missing from the current device. Previously downloaded copies remain on other devices. Anyone with the current code or link can also change it, so keep both private.
+
+On GitHub Pages, the browser transfers any legacy cloud files to this device first. It then pauses writes to the old library and encrypts the reading records again under the new code. If interrupted, the write lock expires after one hour. The old code remains valid until the transfer completes.
+
 ### Move files from an older installation
 
 After updating the server or Firestore rules, open **Sync devices → Books from an earlier version → Transfer to this device**. The reader verifies each local copy by SHA-256 and links the old reading data. Save an independent backup. Choose **Remove verified files from the cloud** and confirm to delete the old remote files. Other devices must then supply the originals locally. Updates do not automatically delete pre-existing remote data or backups.
@@ -296,13 +306,14 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, back up the database and apply pending [SQL migrations](drizzle) in numeric order through [0003](drizzle/0003_note_history.sql), then run `npm run build` and `npm start`. Treat library codes as private access credentials.
+Open [localhost:3000](http://localhost:3000). The development server creates the embedded database on first use. To run the server edition in production, set `DATABASE_URL` to a PostgreSQL connection string, back up the database and apply pending [SQL migrations](drizzle) in numeric order through [0004](drizzle/0004_sync_keys.sql), then run `npm run build` and `npm start`. Treat library codes as private access credentials.
 
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Check page geometry, sheet counts, drag gestures, annotations, JSON round trips, conflicts and translations |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, blocked file writes, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
+| `node --import tsx tests/history-sql.cts` | Test PostgreSQL-compatible routes, code rotation, revocation and note history in an isolated PGlite database |
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
@@ -319,6 +330,8 @@ The [Pages workflow](.github/workflows/pages.yml) runs tests, type checks, and a
 For a fork, choose **Settings → Pages → GitHub Actions**. The workflow derives the base path from the repository name. For a domain served at the root, set `BOOKWORM_BASE_PATH` to an empty string during the build.
 
 ### Hosting your own sync service
+
+Before enabling code changes on GitHub Pages, deploy the updated [Firestore rules](firestore.rules) to your Firebase project. These rules enforce the transfer lock and deny access to retired vaults. Keep the rules in place after migration, since the former encrypted records remain in Firestore. The Pages workflow does not publish Firebase rules.
 
 For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. Deploy the new rules before updating clients. The rules block writes to legacy book and chunk paths and allow migration from old libraries. The new reading records use SHA-256 keys. Edits to existing marks require write access to encrypted history records. Concurrent edits keep both versions, and a stale deletion cannot overwrite a newer edit. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
 

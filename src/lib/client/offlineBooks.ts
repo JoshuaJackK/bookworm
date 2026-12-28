@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from "idb";
 import type { BookMeta, Annotation } from "../types";
 import { fingerprint } from "./backup";
 import { translate as tr } from "./i18n";
-import { libraryScope, storageId } from "./storage";
+import { deviceScope, libraryScope, storageId } from "./storage";
 
 export type Snapshot = { book: BookMeta; annotations: Annotation[] };
 type Box = { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
@@ -20,7 +20,7 @@ const encoder = new TextEncoder();
 export async function openDevice() {
   const scope = libraryScope();
   const identity = storageId();
-  const secret = await crypto.subtle.digest("SHA-256", encoder.encode("bookworm-offline/v1/" + scope));
+  const secret = await crypto.subtle.digest("SHA-256", encoder.encode("bookworm-offline/v1/" + await deviceScope(scope)));
   const key = await crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt", "decrypt"]);
   const db = await (connection ??= connect());
   const prefix = await identity;

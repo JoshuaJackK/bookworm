@@ -15,7 +15,8 @@ const bundle = await build({
     connectFirestoreEmulator(db, "127.0.0.1", ${port});
     window.modules = Promise.all([
       import("./src/lib/client/vault"), import("./src/lib/client/api"),
-      import("./src/lib/client/journal"), import("./src/lib/client/migration"), import("./src/lib/client/libraryBackup")
+      import("./src/lib/client/journal"), import("./src/lib/client/migration"), import("./src/lib/client/libraryBackup"),
+      import("./src/lib/client/rotation"), import("./src/lib/client/storage")
     ]);
   ` },
   define: { "process.env.NEXT_PUBLIC_BOOKWORM_STATIC": '"true"', "process.env.NEXT_PUBLIC_BOOKWORM_PATH": '""' },
@@ -146,4 +147,46 @@ try {
       (await cloud.legacyBooks()).length, (await cloud.getReading(book.sha256)).annotations.length];
   }), ["legacy local book", "bookmark", 3, 0, 1]);
   console.log("Firestore local files, isolation, offline replay, renamed files, distinct hashes and legacy migration passed");
+  // Rotate on a device missing one of the books. Another device has a pending offline edit.
+  await page.evaluate(async id => {
+    const [, api, {createJournal}] = await window.modules;
+    await api.patchBook(id, { tags:["personal"] });
+    await new Promise(resolve => {
+      void createJournal(id, failed => { if (failed) resolve(); }, () => {}).then(({queue}) =>
+        queue.add({key:"page",value:10}));
+    });
+  }, id);
+  const remoteOnly = await other.evaluate(async () => {
+    const [, api] = await window.modules;
+    const book = (await api.listBooks()).find(b => b.lastPage === 1);
+    await api.patchBook(book.id, {lastPage:5});
+    await api.deleteBook(book.id);
+    return book.sha256;
+  });
+  const next = await other.evaluate(async () => {
+    const [, api,,,, rotation, storage] = await window.modules;
+    const prefix = await storage.storageId();
+    const before = (await api.listBooks()).map(b => b.id);
+    const next = await rotation.rotateSyncCode(api.cloudCode(), () => {});
+    if (prefix !== await storage.storageId() || JSON.stringify(before) !== JSON.stringify((await api.listBooks()).map(b=>b.id)))
+      throw new Error("Device profile changed");
+    return next;
+  });
+  assert.notEqual(next, code);
+  await page.context().setOffline(false);
+  await page.reload();
+  await load();
+  assert.deepEqual(await page.evaluate(async ({next, id, remoteOnly}) => {
+    const [vault, api, journal,,, rotation] = await window.modules;
+    const rejected = await vault.connectVault(api.cloudCode()).then(() => false, () => true);
+    await rotation.connectCloudKey(next);
+    api.setCloudCode(next);
+    await journal.syncClosedBooks(true);
+    const {book, annotations} = await api.getBook(id);
+    const file = await api.downloadBook(book, () => {});
+    const remote = await api.service();
+    return [rejected, new TextDecoder().decode(file), book.tags, annotations[0].data.text,
+      (await remote.getReading(book.sha256)).progress.lastPage, (await remote.getReading(remoteOnly)).progress.lastPage];
+  }, {next, id, remoteOnly}), [true, "private text", ["personal"], "my note", 10, 5]);
+  console.log("Rotation kept device profiles, pending edits and reading data for books missing on both devices");
 } finally { clearTimeout(timeout); await browser.close(); }

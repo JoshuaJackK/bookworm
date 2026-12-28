@@ -41,7 +41,7 @@ import { compareSeries, keyOf, matches, seriesLabel, type Filters } from "@/lib/
 import { BulkClassification, CollectionFilters, EditClassification, editDetails } from "./Collections";
 import Sources, { useSources } from "./Sources";
 import CloudDialog from "./CloudDialog";
-import { cloudCode, basePath, readerPath, isStatic, listBooks, deleteBook, navigate, normalizeKey, patchBook, setLibraryKey, libraryKey } from "@/lib/client/api";
+import { cloudCode, basePath, readerPath, isStatic, listBooks, deleteBook, navigate, normalizeKey, patchBook, libraryKey } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import { loadLinen } from "@/lib/client/binding";
 import { shelfCover } from "@/lib/client/coverArt";
@@ -125,21 +125,14 @@ export default function Library() {
 
   useEffect(() => {
     const receiveLink = () => {
-      const link = isStatic && location.hash.match(/^#sync=([a-f0-9]{64})$/i);
+      const link = location.hash.match(isStatic ? /^#sync=([a-f0-9]{64})$/i : /^#sync=([A-Z0-9]{16})$/i);
       if (link) {
         history.replaceState(null, "", location.pathname);
-        if (link[1] !== cloudCode()) { setIncoming(link[1]); setPanel("sync"); }
+        const code = isStatic ? link[1].toLowerCase() : normalizeKey(link[1]);
+        if (code && code !== (isStatic ? cloudCode() : libraryKey())) { setIncoming(code); setPanel("sync"); }
       }
     };
     window.addEventListener("hashchange", receiveLink);
-    const m = isStatic ? null : window.location.hash.match(/^#sync=([A-Z0-9]+)$/i);
-    const k = m && normalizeKey(m[1]);
-    if (k) {
-      history.replaceState(null, "", "/");
-      if (k !== libraryKey() && window.confirm(tr("Подключить это устройство к библиотеке из ссылки?"))) {
-        setLibraryKey(k);
-      }
-    }
     const initial = window.setTimeout(() => {
       try { setLamp(localStorage.getItem("bookworm.shelf.lamp") !== "off"); } catch { /* Use default light */ }
       receiveLink();
@@ -642,7 +635,7 @@ export default function Library() {
       {panel === "sync" && (isStatic ? <CloudDialog incoming={incoming} onClose={() => {
         if (cloud !== !!cloudCode()) location.reload();
         else { setPanel(null); setIncoming(""); void refresh(); }
-      }} /> : <SyncDialog onClose={() => setPanel(null)} />)}
+      }} /> : <SyncDialog incoming={incoming} onClose={() => { setPanel(null); setIncoming(""); void refresh(); }} />)}
       {panel === "info" && (
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">

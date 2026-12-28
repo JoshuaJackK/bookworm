@@ -1,7 +1,8 @@
 import { openDB } from "idb";
 import { isStatic, patchBook, saveAnnotation, getBook as readSnapshot, refreshOfflineBooks } from "./api";
 import { Outbox, overlay, type Edit } from "./outbox";
-import { owner as identity, remoteLibrary, storageId } from "./storage";
+import { libraryScope, owner as identity, remoteLibrary, storageId } from "./storage";
+import { deviceSeed } from "./profile";
 
 const connect = () => openDB("bookworm-pending", 1, { upgrade(db) { db.createObjectStore("edits"); } });
 let connection: ReturnType<typeof connect> | undefined;
@@ -10,7 +11,8 @@ const text = new TextEncoder();
 
 export async function createJournal(id: string, status: (failed: boolean, unsafe: boolean) => void, saved: (stamp: string) => void) {
   const owner = identity();
-  const scope = [isStatic ? "site" : "server", id, owner].join("/");
+  const seed = remoteLibrary() ? await deviceSeed(libraryScope()) : owner;
+  const scope = [isStatic ? "site" : "server", id, seed].join("/");
   // Plain HTTP self-hosting lacks Web Crypto. Never store a library code or
   // plaintext remote notes in the journal in that case.
   const durable = owner === "browser" || !!crypto.subtle;

@@ -42,10 +42,15 @@ export async function POST(req: Request, ctx: Ctx) {
   const [parent] = await db.select({ type: annotations.type }).from(annotations)
     .where(and(eq(annotations.bookId, book.id), eq(annotations.id, snapshot.id)));
   if (!parent || parent.type !== snapshot.type) return fail(400, "Некорректная заметка");
-  await db.insert(annotationHistory).values({
-    bookId: book.id, annotationId: snapshot.id, id: key, snapshot: syncMark(snapshot),
-  }).onConflictDoNothing();
-  return Response.json({ ok: true });
+  return db.transaction(async tx => {
+    const [current] = await tx.select({ id: books.id }).from(books)
+      .where(and(eq(books.id, book.id), eq(books.owner, book.owner))).for("update");
+    if (!current) return fail(404, "Книга не найдена");
+    await tx.insert(annotationHistory).values({
+      bookId: book.id, annotationId: snapshot.id, id: key, snapshot: syncMark(snapshot),
+    }).onConflictDoNothing();
+    return Response.json({ ok: true });
+  });
 }
 
 export async function PUT(req: Request, ctx: Ctx) {
@@ -76,7 +81,9 @@ export async function PUT(req: Request, ctx: Ctx) {
     return fail(400, "Некорректная заметка");
   const action = await db.transaction(async tx => {
     // Lock the parent as well, so two first writes to the same mark cannot race.
-    await tx.select({ id: books.id }).from(books).where(eq(books.id, book.id)).for("update");
+    const [current] = await tx.select({ id: books.id }).from(books)
+      .where(and(eq(books.id, book.id), eq(books.owner, book.owner))).for("update");
+    if (!current) return null;
     const where = and(eq(annotations.id, a.id), eq(annotations.bookId, book.id));
     const [row] = await tx.select().from(annotations).where(where);
     const old: Annotation | undefined = row && JSON.parse(JSON.stringify(row));
@@ -101,7 +108,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     }
     return result;
   });
-  return Response.json({ ok: true, action });
+  return action ? Response.json({ ok: true, action }) : fail(404, "Книга не найдена");
 }
 
 // Legacy clients do not specify a base version on DELETE.

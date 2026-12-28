@@ -2,7 +2,9 @@
 
 import { useLanguage } from "@/lib/client/i18n";
 import { useState } from "react";
-import { basePath, cloudCode, switchLibrary } from "@/lib/client/api";
+import { basePath, cloudCode, setCloudCode, switchLibrary } from "@/lib/client/api";
+import { connectCloudKey } from "@/lib/client/rotation";
+import { RotateCode } from "./RotateCode";
 import { migrateLibrary } from "@/lib/client/migration";
 import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
@@ -23,10 +25,12 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
     try {
       const cloud = await import("@/lib/client/vault");
       const key = action === "create" ? cloud.newCode() : action === "connect" ? cloud.normalize(input) : code!;
-      await cloud.connectVault(key, action === "create");
+      if (action === "connect") await connectCloudKey(key);
+      else await cloud.connectVault(key, action === "create");
       if (action === "create" || (action === "connect" && migrate)) {
-        localStorage.setItem("bookworm.cloud.v1", key);
+        setCloudCode(key);
         setCode(key);
+        setMigrate(false);
         setReveal(true);
       }
       let count = 0;
@@ -53,13 +57,19 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
       <p className="text-[#f3d99a]">{tr("Код и ссылка дают доступ к пометкам и прогрессу. Храните их в тайне. Восстановить утраченный код нельзя.")}</p>
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
         {code ? <>
-          <p className="text-emerald-300">{tr("Облачная библиотека подключена")}</p>
+          <p className="text-[#f3d99a]">{tr("Код синхронизации")}</p>
           <button className="cursor-pointer underline" onClick={() => setReveal(!reveal)}>{reveal ? tr("Скрыть код") : tr("Показать код")}</button>
           {reveal && <div className="select-all break-all rounded-xl bg-black/35 p-3 font-mono text-white">{code.match(/.{1,8}/g)?.join("-")}</div>}
           <div className="flex flex-wrap gap-2">
             <button className="btn-gold" onClick={() => copy(false)}>{tr("Копировать код")}</button>
             <button className="btn-ghost" onClick={() => copy(true)}>{tr("Личная ссылка")}</button>
           </div>
+          <RotateCode code={code} busy={busy} setBusy={setBusy} changed={next => {
+            setCode(next);
+            setReveal(true);
+            setInput("");
+            setStatus("");
+          }} />
           <button className="btn-ghost w-full" onClick={() => run("import")}>{tr("Подключить местные книги")}</button>
           <p>{tr("Файлы скопируются в профиль на этом устройстве. В облако отправятся только данные чтения.")}</p>
           <LegacyFiles />
@@ -71,13 +81,13 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
             {tr("Подключить книги из этого браузера и синхронизировать их пометки и прогресс.")}</label>
           <button className="btn-gold w-full" onClick={() => run("create")}>{tr("Создать облачную библиотеку")}</button>
         </>}
-        {(!code || incoming) && <div className="space-y-2 border-t border-white/15 pt-4">
+        <div className="space-y-2 border-t border-white/15 pt-4">
           <label htmlFor="library-code">{tr("Код с другого устройства")}</label>
           <input type="password" id="library-code" autoComplete="off" className="field w-full" value={input} placeholder={tr("Вставьте секретный код")} onChange={e => setInput(e.target.value)}/>
           <button disabled={!input} className="btn-ghost w-full" onClick={() => {
             if (!code || confirm(tr("Переключиться на другую библиотеку? Сохраните текущий код перед переключением."))) void run("connect");
           }}>{tr("Подключить библиотеку")}</button>
-        </div>}
+        </div>
       </fieldset>
       <p role="status" className="text-[#f3d99a]">{status}</p>
     </div>

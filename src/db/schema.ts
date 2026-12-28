@@ -14,6 +14,12 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
 });
 
+// Digests only. A retired key must never bootstrap a second, empty library.
+export const syncKeys = pgTable("sync_keys", {
+  owner: text("owner").primaryKey(),
+  successor: text("successor"),
+});
+
 export const books = pgTable(
   "books",
   {

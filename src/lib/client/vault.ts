@@ -1,7 +1,7 @@
 import { initializeApp, getApps } from "firebase/app";
 import {
   Bytes, collection, doc, getDocFromServer as getDoc, getDocsFromServer as getDocs, getFirestore, onSnapshot,
-  runTransaction, setDoc, writeBatch, type DocumentSnapshot, type DocumentReference,
+  runTransaction, setDoc, writeBatch, serverTimestamp, type DocumentSnapshot, type DocumentReference,
 } from "firebase/firestore";
 import config from "./firebase-config.json";
 import type { Annotation, BookMeta } from "../types";
@@ -15,6 +15,10 @@ const decoder = new TextDecoder();
 const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 export const newCode = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 export const normalize = (value: string) => value.replace(/[\s-]/g, "").toLowerCase();
+const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+// A receipt can confirm a retry or a reconnect without revealing the new vault address.
+const receipt = async (next: string) => hex(await digest("bookworm-rotation/v1/" + next));
+const revoked = () => new Error("Код отозван. Подключитесь с новым кодом.");
 
 async function open(code: string) {
   if (!/^[0-9a-f]{64}$/.test(code)) throw new Error("Проверьте код библиотеки. В нём должно быть 64 символа.");
@@ -54,6 +58,7 @@ async function open(code: string) {
   async function verify(create: boolean) {
     if (create) await put(root, "Bookworm");
     const snap = await getDoc(root);
+    if (snap.get("revoked")) throw revoked();
     if (!snap.exists() || await read<string>(snap) !== "Bookworm") throw new Error("Библиотека не найдена. Проверьте код.");
   }
   // The document key is the SHA-256. No filename, cover, page count or device identifier.
@@ -147,8 +152,96 @@ async function open(code: string) {
     const stop = [onSnapshot(ref(hash), refresh, error), onSnapshot(marks(hash), refresh, error)];
     return () => { clearTimeout(timer); stop.forEach(unsubscribe => unsubscribe()); };
   }
-  return { verify, ensure, getReading, saveProgress, annotationHistory, importVersion, saveAnnotation,
+  return { root, reading, marks, history, seal, read, verify, ensure, getReading, saveProgress, annotationHistory, importVersion, saveAnnotation,
     legacyBooks, legacyFile, legacyMarks, legacyHistory, removeLegacy, watch };
+}
+
+export async function replacesVault(previous: string, next: string) {
+  const before = await open(previous);
+  return (await getDoc(before.root)).get("revoked") === await receipt(next);
+}
+
+export async function isRetired(code: string) {
+  return !!(await getDoc((await open(code)).root)).get("revoked");
+}
+
+// Freeze the source before enumerating it. The destination is private to this browser
+// until every write is acknowledged. A retry reuses document IDs, including history.
+export async function rotateVault(previous: string, next: string, progress: (done: number, total: number) => void,
+  prepareLegacy: () => Promise<void>) {
+  if (previous === next) throw new Error("Неверный код");
+  const from = await open(previous), to = await open(next);
+  const proof = await receipt(next);
+  const lock = Bytes.fromUint8Array(await digest(proof));
+  const prior = await getDoc(from.root);
+  if (prior.get("revoked")) {
+    if (prior.get("revoked") !== proof) throw revoked();
+    return to.verify(false);
+  }
+  await from.verify(false);
+  if (!prior.get("lock")?.isEqual(lock) && (await from.legacyBooks()).length) await prepareLegacy();
+
+  const marker = await to.seal(to.root, "Bookworm");
+  const resume = await runTransaction(db, async tx => {
+    const old = await tx.get(from.root);
+    if (old.get("revoked")) throw revoked();
+    const target = await tx.get(to.root);
+    if (target.exists()) {
+      if (!old.get("lock")?.isEqual(lock) || target.get("revoked") ||
+          await to.read<string>(target) !== "Bookworm") throw new Error("Код уже используется");
+    } else {
+      tx.set(to.root, marker);
+    }
+    tx.update(from.root, { lock, since: serverTimestamp() });
+    return target.exists();
+  });
+
+  let batch = writeBatch(db), count = 0, size = 0;
+  async function flush() {
+    if (!count) return;
+    await batch.commit();
+    batch = writeBatch(db);
+    count = size = 0;
+  }
+  async function copy(snap: DocumentSnapshot, dest: DocumentReference) {
+    const data = await to.seal(dest, await from.read(snap));
+    size += data.box.toUint8Array().length;
+    batch.set(dest, data);
+    if (++count >= 200 || size >= 6 * 1024 * 1024) await flush();
+  }
+  const books = await getDocs(from.reading);
+  progress(0, books.size);
+  let done = 0;
+  for (const book of books.docs) {
+    const hash = book.id;
+    await copy(book, doc(to.reading, hash));
+    const marks = await getDocs(from.marks(hash));
+    const entries = marks.docs;
+    for (let i = 0; i < entries.length; i += 8) {
+      // Bound parallel history requests while preserving a single ordered write batch.
+      const group = entries.slice(i, i + 8);
+      const histories = await Promise.all(group.map(mark => getDocs(from.history(hash, mark.id))));
+      for (const [index, mark] of group.entries()) {
+        await copy(mark, doc(to.marks(hash), mark.id));
+        const revisions = histories[index];
+        if (revisions.empty) continue;
+        const target = to.history(hash, mark.id);
+        const existing = resume ? new Set((await getDocs(target)).docs.map(s => s.id)) : null;
+        for (const revision of revisions.docs) {
+          if (!existing?.has(revision.id)) await copy(revision, doc(target, revision.id));
+        }
+      }
+    }
+    await flush();
+    progress(++done, books.size);
+  }
+  await to.verify(false);
+  await runTransaction(db, async tx => {
+    const old = await tx.get(from.root);
+    if (old.get("revoked") === proof) return;
+    if (!old.get("lock")?.isEqual(lock)) throw revoked();
+    tx.set(from.root, { revoked: proof });
+  });
 }
 
 export async function connectVault(code: string, create = false) {

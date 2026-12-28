@@ -2,14 +2,25 @@ import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { isHash } from "@/lib/client/reading";
 import { getDb } from "@/db";
-import { books } from "@/db/schema";
+import { books, syncKeys } from "@/db/schema";
 
 /** Код библиотеки играет роль пароля: в базе хранится только его хеш. */
 export function ownerFrom(req: Request): string | null {
-  const key = req.headers.get("x-library-key");
-  if (!key || !/^[A-Z0-9]{16}$/.test(key)) return null;
+  return keyDigest(req.headers.get("x-library-key"));
+}
+
+export function keyDigest(key: unknown): string | null {
+  if (typeof key !== "string" || !/^[A-Z0-9]{16}$/.test(key)) return null;
   return createHash("sha256").update(key).digest("hex");
 }
+
+export async function retired(owner: string) {
+  const db = await getDb();
+  const [row] = await db.select().from(syncKeys).where(eq(syncKeys.owner, owner));
+  return row?.successor;
+}
+
+export const revoked = () => fail(410, "Код отозван. Подключитесь с новым кодом.");
 
 export const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);

@@ -483,5 +483,20 @@
   "Вместо каталога или книги получена веб-страница.": "Received a web page instead of a catalog or book.",
   "Страница каталога больше 8 МБ.": "Catalog page exceeds 8 MB.",
   "Не удалось прочитать каталог OPDS.": "Cannot read this OPDS catalog.",
-  "Нужен доступ к папке. Нажмите «Проверить».": "Folder access is required. Select Check now."
+  "Нужен доступ к папке. Нажмите «Проверить».": "Folder access is required. Select Check now.",
+  "Код отозван. Подключитесь с новым кодом.": "This code has been revoked. Connect with the new code.",
+  "Неверный код": "Invalid code",
+  "Код уже используется": "This code is already in use",
+  "Для смены кода откройте приложение по HTTPS или на localhost.": "Open Bookworm over HTTPS or on localhost to change your code.",
+  "Библиотека изменилась. Обновите страницу.": "The library changed. Reload the page.",
+  "Сменить код и ссылку": "Change code and link",
+  "Код синхронизации": "Sync code",
+  "Подтвердить смену": "Confirm change",
+  "Смена кода была прервана. Повторите её в этом браузере, чтобы завершить перенос.": "Code change interrupted. Retry in this browser to finish the transfer.",
+  "Сохраняем данные чтения…": "Saving reading data…",
+  "Перенос данных чтения: {0} из {1}": "Transferring reading data: {0} of {1}",
+  "Код и ссылка заменены. Сохраните новый код и подключите остальные устройства заново.": "Code and link changed. Save the new code and reconnect your other devices.",
+  "Смена кода не завершена. Проверьте подключение и повторите попытку в этом браузере.": "Code change incomplete. Check your connection and retry in this browser.",
+  "Старые код и ссылка перестанут работать. Пометки, история и прогресс сохранятся. Сначала синхронизируйте правки на всех устройствах.": "The old code and link will stop working. Your annotations, history and progress will be preserved. Sync any pending edits on all devices first.",
+  "Не закрывайте вкладку во время переноса. Файлы из прежней облачной библиотеки будут скачаны на это устройство.": "Keep this tab open during the transfer. Any legacy cloud files will be downloaded to this device."
 }

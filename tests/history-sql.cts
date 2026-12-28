@@ -6,6 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { GET as read, PATCH, DELETE } from "../src/app/api/books/[id]/route";
 import { GET as legacyList, POST } from "../src/app/api/books/route";
 import { GET, PUT } from "../src/app/api/books/[id]/annotations/route";
+import { GET as checkKey, POST as rotate } from "../src/app/api/sync-key/route";
 import { revise, versionOf } from "../src/lib/client/conflicts";
 import type { Annotation } from "../src/lib/types";
 
@@ -67,6 +68,22 @@ async function check() {
     assert.equal((await client.query("select * from book_chunks")).rows.length,0);
     assert.deepEqual((await legacyList(new Request(url,{headers}))).status,200);
     assert.deepEqual(await (await read(new Request(url,{headers}),ctx)).json(),state);
+    const next = "W".repeat(16);
+    const changeKey = (code: string) => rotate(new Request(url, { method:"POST", headers, body: JSON.stringify({ next:code }) }));
+    const fresh = { "x-library-key": next };
+    const versions = await (await GET(new Request(endpoint,{headers}),ctx)).json();
+    assert.equal((await changeKey(next)).status, 200);
+    assert.equal((await changeKey(next)).status, 200);
+    assert.equal((await changeKey("T".repeat(16))).status, 410);
+    assert.equal((await checkKey(new Request(url,{headers}))).status, 410);
+    assert.equal((await read(new Request(url,{headers}),ctx)).status, 404);
+    assert.equal((await POST(new Request(url,{method:"POST", headers, body: JSON.stringify({sha256:book.id})}))).status,410);
+    assert.equal((await patch({lastPage:2,lastOpenedAt:original.createdAt})).status,404);
+    assert.deepEqual(await (await read(new Request(url,{headers:fresh}),ctx)).json(),state);
+    assert.deepEqual(await (await GET(new Request(endpoint,{headers:fresh}),ctx)).json(),versions);
+    assert.deepEqual(await (await checkKey(new Request(url,{headers:{...fresh,"x-previous-key":headers["x-library-key"]}}))).json(),{replaces:true});
+    assert.equal((await rotate(new Request(url,{method:"POST",headers:fresh,
+      body:JSON.stringify({next:headers["x-library-key"]})}))).status,409);
     console.log("SQL API hash-only writes, legacy cleanup, history, isolation and conflicts OK");
   } finally { await client.close(); }
 }

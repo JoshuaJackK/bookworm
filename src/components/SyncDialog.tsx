@@ -3,14 +3,17 @@
 import { useLanguage } from "@/lib/client/i18n";
 import { Check, Copy, Link2 } from "lucide-react";
 import { useState } from "react";
-import { formatKey, libraryKey, normalizeKey, setLibraryKey } from "@/lib/client/api";
+import { formatKey, libraryKey, normalizeKey } from "@/lib/client/api";
+import { connectServerKey } from "@/lib/client/rotation";
+import { RotateCode } from "./RotateCode";
 import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
 
-export default function SyncDialog({ onClose }: { onClose: () => void }) {
+export default function SyncDialog({ incoming, onClose }: { incoming: string; onClose: () => void }) {
   const { tr } = useLanguage();
-  const [key] = useState(libraryKey);
-  const [input, setInput] = useState("");
+  const [key, setKey] = useState(libraryKey);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState(incoming);
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
 
@@ -24,15 +27,23 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const connect = () => {
+  const connect = async () => {
+    if (busy) return;
     const k = normalizeKey(input);
     if (!k) return setError(tr("Код состоит из 16 букв и цифр."));
-    setLibraryKey(k);
-    window.location.reload();
+    setBusy(true);
+    try {
+      await connectServerKey(k);
+      window.location.reload();
+    } catch (e) {
+      setError(tr((e as Error).message));
+      setBusy(false);
+    }
   };
 
   return (
-    <Modal title={tr("Синхронизация")} onClose={onClose}>
+    <Modal title={tr("Синхронизация")} onClose={() => { if (!busy) onClose(); }}>
+      <fieldset className="min-w-0" disabled={busy}>
       <p className="text-sm leading-relaxed text-white/65">
         {tr("Файлы и названия книг остаются на устройстве. Синхронизируются только SHA-256 файла, пометки, закладки и прогресс. На другом устройстве подключите тот же код и добавьте тот же файл. Имя файла может отличаться.")}
       </p>
@@ -49,6 +60,14 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
         >
           {copied === "link" ? <Check size={16} /> : <Link2 size={16} />} {tr("Ссылка для устройства")}
         </button>
+      </div>
+      <div className="mt-4">
+        <RotateCode code={key} busy={busy} setBusy={setBusy} changed={next => {
+          setKey(next);
+          setCopied("");
+          setInput("");
+          setError("");
+        }} />
       </div>
       <LegacyFiles />
       <div className="mt-6 border-t border-white/10 pt-5">
@@ -68,6 +87,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
         <p className="mt-2 text-xs text-white/40">{tr("Код и ссылка дают доступ к пометкам и прогрессу. Храните их в тайне. Восстановить утраченный код нельзя.")}</p>
         {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       </div>
+      </fieldset>
     </Modal>
   );
 }

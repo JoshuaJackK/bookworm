@@ -8,7 +8,7 @@ import { isHash, syncMark, projectProgress, type Reading, type Progress } from "
 const KEY = "folio.key";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function generateKey() {
+export function generateKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
 }
@@ -29,6 +29,19 @@ export function libraryKey() {
 
 export const setLibraryKey = (k: string) => localStorage.setItem(KEY, k);
 export const formatKey = (k: string) => k.match(/.{1,4}/g)?.join("-") ?? k;
+
+export async function validateKey(key: string, previous: string) {
+  return call<{ replaces: boolean }>("/api/sync-key", {
+    headers: { "x-library-key": key, "x-previous-key": previous },
+  });
+}
+
+export async function rotateKey(previous: string, next: string) {
+  const result = await call<{ rotated: boolean }>("/api/sync-key", {
+    ...json("POST", { next }), headers: { "content-type": "application/json", "x-library-key": previous },
+  });
+  if (!result.rotated) throw new Error("Rotation failed");
+}
 
 async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {

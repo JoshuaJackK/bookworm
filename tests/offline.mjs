@@ -100,12 +100,28 @@ async function remoteTest() {
   const progress = { lastPage: 1, lastOpenedAt: null };
   const traffic = [];
   const annotations = [];
+  let revoked, replacement;
   const { page, button, offline, close } = await profile(async (req, res) => {
     if (!req.url.startsWith("/api/")) return handler(req, res);
     const json = value => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks);
+    if (req.url === "/api/sync-key") {
+      const key = req.headers["x-library-key"];
+      if (req.method === "POST") {
+        const { next } = JSON.parse(body);
+        if (!replacement) {
+          revoked = key;
+          replacement = next;
+          // Lose the first response after a successful server commit.
+          return res.writeHead(504).end();
+        }
+        if (key === revoked && next === replacement) return json({ rotated: true });
+      }
+      if (key === revoked) return res.writeHead(410).end(JSON.stringify({error:"Код отозван. Подключитесь с новым кодом."}));
+      return json({replaces: false});
+    }
     traffic.push({ path: req.url, method: req.method, body: body.toString() });
     if (req.method === "POST") return json({ok: true});
     if (req.method === "PUT") { annotations.push(JSON.parse(body)); return json({ action: "write" }); }
@@ -137,11 +153,13 @@ async function remoteTest() {
   await button("All annotations").click();
   await page.getByRole("dialog").getByText(/Bookmark/).first().waitFor();
   await page.keyboard.press("Escape");
+  const replay = Promise.all([
+    page.waitForResponse(response => response.request().method() === "PUT" && response.ok()),
+    page.waitForResponse(response => response.request().method() === "PATCH" && response.ok()),
+  ]);
   await offline(false);
-  await page.waitForFunction(async id => {
-    const data = await (await fetch("/api/books/" + id)).json();
-    return data.annotations.length && data.progress.lastPage > 1;
-  }, hash);
+  await replay;
+  assert.ok(progress.lastPage > 1);
   assert.equal(annotations.length, 1);
   assert.equal(annotations[0].type, "bookmark");
   assert.ok(traffic.some(r => r.method === "POST"));
@@ -151,6 +169,39 @@ async function remoteTest() {
     if (r.method === "POST") assert.deepEqual(JSON.parse(r.body), {sha256:hash});
     if (r.method === "PATCH") assert.deepEqual(Object.keys(JSON.parse(r.body)).sort(), ["lastOpenedAt","lastPage"]);
   }
+  const original = await page.evaluate(() => localStorage.getItem("folio.key"));
+  await button("Sync devices").click();
+  await button("Change code and link").click();
+  await button("Cancel").click();
+  assert.equal(replacement, undefined);
+  await button("Change code and link").click();
+  await button("Confirm change").click();
+  await page.getByRole("dialog").getByRole("alert").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("folio.key")), original);
+  await page.reload();
+  await button("Sync devices").click();
+  await page.getByText(/Code change interrupted/).waitFor();
+  await button("Change code and link").click();
+  await button("Confirm change").click();
+  await page.getByText(/Code and link changed/).waitFor();
+  assert.equal(revoked, original);
+  assert.notEqual(replacement, original);
+  assert.equal(await page.evaluate(() => localStorage.getItem("folio.key")), replacement);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {value: {writeText: async text => { window.copied = text; }}});
+  });
+  await button("Link for another device").click();
+  assert.equal(await page.evaluate(() => window.copied), new URL(page.url()).origin + "/#sync=" + replacement);
+  await page.keyboard.press("Escape");
+  await page.evaluate(key => { location.hash = "sync=" + key; }, original);
+  await page.getByPlaceholder("XXXX-XXXX-XXXX-XXXX").waitFor();
+  await button("Connect").click();
+  await page.getByText(/This code has been revoked/).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("folio.key")), replacement);
+  await page.reload();
+  await button("All annotations").click();
+  await page.getByRole("dialog").getByText(/Bookmark/).first().waitFor();
+  console.log("Code change, lost response, reconnect link, retired link rejection and preserved bookmark passed");
   await close();
   await app.close();
   console.log("Device-only file, hash-only registration, closed-book replay and bookmark passed");

@@ -1,38 +1,75 @@
 rules_version = '2';
+// Bookworm uses a secret 64-hex vault address as a bearer capability, without
+// user accounts. There are no public profiles, owner fields or roles. The SDK
+// never sends the decryption key. Root enumeration is always denied.
+// vaults/{vault}: immutable encrypted marker (28..128 bytes), optionally
+// a 32-byte lock commitment and server timestamp, or a terminal receipt.
+// reading/{sha256}: encrypted progress (28..160 bytes). Nested marks/{id}
+// and append-only history/{revision} hold encrypted records (28..240000 bytes).
+// books/{id} and descendants are read-only legacy data with explicit cleanup.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /vaults/{vault} {
       function validAddress() { return vault.matches('[0-9a-f]{64}'); }
-      function existsVault() {
-        return validAddress() && exists(/databases/$(database)/documents/vaults/$(vault));
+      function root() { return get(/databases/$(database)/documents/vaults/$(vault)).data; }
+      function live() {
+        return validAddress() && exists(/databases/$(database)/documents/vaults/$(vault))
+          && 'box' in root();
       }
+      // An interrupted transfer cannot permanently block the original library.
+      function locked(data) {
+        return 'lock' in data && request.time < data.since + duration.value(60, 'm');
+      }
+      function writable() { return live() && !locked(root()); }
       function encrypted(limit) {
         return request.resource.data.keys().hasOnly(['box'])
           && request.resource.data.box is bytes
           && request.resource.data.box.size() >= 28 && request.resource.data.box.size() <= limit;
       }
+      function startRotation(data) {
+        return data.keys().hasOnly(['box', 'lock', 'since']) && data.since is timestamp
+          && data.box == resource.data.box && data.since == request.time
+          && data.lock is bytes && data.lock.size() == 32
+          && (!locked(resource.data) || data.lock == resource.data.lock);
+      }
+      function finishRotation(data) {
+        return data.keys().hasOnly(['revoked']) && locked(resource.data)
+          && data.revoked is string && data.revoked.matches('[0-9a-f]{64}')
+          && hashing.sha256(data.revoked) == resource.data.lock;
+      }
+      function isValidVault() {
+        let data = request.resource.data;
+        return resource == null ? encrypted(128) :
+          ('box' in resource.data && (('lock' in data && startRotation(data))
+            || ('revoked' in data && finishRotation(data))));
+      }
       allow get: if validAddress();
-      allow create: if validAddress() && encrypted(128);
+      // Permanent tombstone, never delete or recreate a retired address.
+      allow create, update: if validAddress() && isValidVault();
       match /reading/{hash} {
-        function allowed() { return hash.matches('[0-9a-f]{64}') && existsVault(); }
+        function allowed() { return hash.matches('[0-9a-f]{64}') && live(); }
         allow get: if allowed();
-        allow create, update: if allowed() && encrypted(160);
+        allow list: if live() && locked(root());
+        allow create, update: if allowed() && writable() && encrypted(160);
         match /marks/{mark} {
           allow get, list: if allowed();
-          allow create, update: if allowed() && encrypted(240000);
+          allow create, update: if allowed() && writable() && encrypted(240000);
           match /history/{revision} {
             allow get, list: if allowed();
-            allow create: if allowed() && encrypted(240000);
+            allow create: if allowed() && writable() && encrypted(240000);
           }
         }
       }
-      // Legacy originals can be recovered and removed. No new metadata or file writes.
       match /books/{book} {
-        allow get, list, delete: if existsVault();
-        match /chunks/{part} { allow get, delete: if existsVault(); }
+        allow get, list: if live();
+        allow delete: if writable();
+        match /chunks/{part} {
+          allow get: if live();
+          allow delete: if writable();
+        }
         match /marks/{mark} {
-          allow get, list: if existsVault();
-          match /history/{revision} { allow get, list: if existsVault(); }
+          allow get, list: if live();
+          match /history/{revision} { allow get, list: if live(); }
         }
       }
     }

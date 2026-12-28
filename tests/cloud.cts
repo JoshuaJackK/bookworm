@@ -10,7 +10,7 @@ async function check() {
   const db = getFirestore(app);
   connectFirestoreEmulator(db, "127.0.0.1", Number(host!.split(":")[1]));
   try {
-    const { connectVault, newCode } = require("../src/lib/client/vault.ts");
+    const { connectVault, newCode, rotateVault, replacesVault } = require("../src/lib/client/vault.ts");
     const code = newCode();
     const first = await connectVault(code, true);
     const second = await connectVault(code);
@@ -68,6 +68,35 @@ async function check() {
     assert.equal((await note()).data.text, "delayed");
     assert.equal(await second.saveAnnotation(hash, edit(original, "stale"), [createdAt], true), "rejected");
     assert.equal((await first.annotationHistory(hash, original.id)).length, 4);
+    const before = await first.getReading(hash);
+    const versions = await first.annotationHistory(hash, original.id);
+    const other = "b".repeat(64);
+    await first.ensure(other);
+    const deleted = { ...mark, id: crypto.randomUUID(), deletedAt: createdAt };
+    await first.saveAnnotation(other, deleted);
+    const next = newCode();
+    const legacy = async () => assert.fail("Unexpected legacy data");
+    await assert.rejects(rotateVault(code, next, (done: number) => {
+      if (done === 1) throw new Error("interrupted");
+    }, legacy), /interrupted/);
+    assert.deepEqual(await second.getReading(hash), before);
+    await assert.rejects(second.saveProgress(hash, state.progress), { code: "permission-denied" });
+    await assert.rejects(rotateVault(code, newCode(), () => {}, legacy));
+    await rotateVault(code, next, () => {}, legacy);
+    await rotateVault(code, next, () => {}, legacy);
+    assert.ok(await replacesVault(code, next));
+    assert.equal(await replacesVault(code, newCode()), false);
+    await assert.rejects(connectVault(code));
+    await assert.rejects(connectVault(code, true));
+    await assert.rejects(second.getReading(hash), { code: "permission-denied" });
+    await assert.rejects(second.saveProgress(hash, state.progress), { code: "permission-denied" });
+    await assert.rejects(second.saveAnnotation(hash, mark), { code: "permission-denied" });
+    await assert.rejects(second.annotationHistory(hash, original.id), { code: "permission-denied" });
+    const rotated = await connectVault(next);
+    assert.deepEqual(await rotated.getReading(hash), before);
+    assert.deepEqual(await rotated.annotationHistory(hash, original.id), versions);
+    assert.equal((await rotated.getReading(other)).annotations[0].deletedAt, createdAt);
+    console.log("Rotation, interruption, retry, stale clients, tombstones and full history OK");
     console.log("Encrypted history, replay, stale deletion, late draft, guarded restore and restricted file writes OK");
   } finally { await terminate(db); }
 }

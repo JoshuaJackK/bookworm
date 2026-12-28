@@ -86,6 +86,29 @@ try {
   const pages = b ? [a,b] : [a];
   const all = fn => Promise.all(pages.map(fn));
   await all(p => button(p, "Открыть книгу").waitFor());
+  if (b) {
+    const previous = await b.evaluate(() => localStorage.getItem("bookworm.cloud.v1"));
+    await click(a, "Синхронизация");
+    await click(a, "Сменить код и ссылку");
+    await click(a, "Подтвердить смену");
+    await a.getByText(/Код и ссылка заменены/).waitFor();
+    await a.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {value: {writeText: async value => { window.link = value; }}});
+    });
+    await click(a, "Личная ссылка");
+    const link = await a.evaluate(() => window.link);
+    assert.ok(link.startsWith(base + "#sync=") && !link.includes(previous));
+    await closePanel(a);
+    await click(b, "Синхронизация");
+    await b.getByText(/Код отозван/).waitFor();
+    await closePanel(b);
+    await b.goto(link);
+    b.once("dialog", d => d.accept());
+    await Promise.all([b.waitForEvent("load"), click(b, "Подключить библиотеку")]);
+    await b.waitForFunction(code => localStorage.getItem("bookworm.cloud.v1") === code, link.split("=")[1]);
+    await button(b, "Открыть книгу").waitFor();
+    console.log("Cloud rotation and reconnection via the new link kept both copies");
+  }
   await all(open);
   await a.waitForTimeout(2800);
   await a.keyboard.press("ArrowRight");

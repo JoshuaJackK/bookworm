@@ -18,9 +18,10 @@ export function navigate(router: { push(path: string): void }, path: string) {
 export { normalizeKey, libraryKey, setLibraryKey, formatKey } from "./remote";
 
 const storageKey = "bookworm.cloud.v1";
+export const setCloudCode = (code: string) => localStorage.setItem(storageKey, code);
 export const cloudCode = () => isStatic && typeof window !== "undefined" ? localStorage.getItem(storageKey) : null;
 export function switchLibrary(code?: string) {
-  if (code) localStorage.setItem(storageKey, code);
+  if (code) setCloudCode(code);
   else localStorage.removeItem(storageKey);
   window.location.replace(basePath + "/");
 }
