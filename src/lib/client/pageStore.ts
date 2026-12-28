@@ -48,6 +48,11 @@ export class PageStore {
 
   get canScan() { return !!this.doc.pdf || this.doc.flow.hasImages; }
 
+  async exportPdf(signal: AbortSignal, report: (completed: number) => void) {
+    const { downloadSearchablePdf } = await import("./searchablePdf");
+    await downloadSearchablePdf(this, this.doc.pdf, this.meta.title, signal, report);
+  }
+
   hasScan(n: number) {
     return this.recognized.has(n);
   }

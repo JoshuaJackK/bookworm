@@ -54,7 +54,7 @@ export function scanConcurrency() {
 }
 
 type ScanState = {
-  status: "idle" | "running" | "done" | "failed";
+  status: "idle" | "running" | "done" | "failed" | "exporting" | "exported" | "exportFailed";
   completed: number;
   total: number;
   found: number;
@@ -85,13 +85,15 @@ export class BookScan {
     this.publish({ ...this.state, status: "idle" });
   }
 
-  async run(store: import("./pageStore").PageStore, pages?: number[]) {
+  async run(store: import("./pageStore").PageStore, target: number[] | "book" | "pdf" = "book") {
     if (this.active) return;
     const job = new AbortController();
     this.active = job;
+    const pages = Array.isArray(target) ? target : undefined;
     const total = pages?.length ?? store.count;
     const readers = Array.from({ length: Math.min(total, scanConcurrency()) }, () => new ScanReader());
-    job.signal.addEventListener("abort", () => readers.forEach(reader => reader.close()), { once: true });
+    const release = () => readers.forEach(reader => reader.close());
+    job.signal.addEventListener("abort", release, { once: true });
     let next = 0, completed = 0, found = 0;
     this.publish({ status: "running", completed, total, found });
     try {
@@ -105,9 +107,19 @@ export class BookScan {
           this.publish({ status: "running", completed: ++completed, total, found }, page);
         }
       }));
-      if (!job.signal.aborted) this.publish({ ...this.state, status: "done" });
+      if (job.signal.aborted) return;
+      if (target === "pdf" && found) {
+        job.signal.removeEventListener("abort", release);
+        release();
+        const report = (completed: number) => this.publish({ status: "exporting", completed, total, found });
+        report(0);
+        await store.exportPdf(job.signal, report);
+        if (!job.signal.aborted) this.publish({ ...this.state, status: "exported" });
+      } else {
+        this.publish({ ...this.state, status: "done" });
+      }
     } catch {
-      if (!job.signal.aborted) this.publish({ ...this.state, status: "failed" });
+      if (!job.signal.aborted) this.publish({ ...this.state, status: this.state.status === "exporting" ? "exportFailed" : "failed" });
     } finally {
       if (this.active === job) {
         job.abort();

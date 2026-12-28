@@ -13,6 +13,8 @@ Direct dependencies
 @fontsource/pt-sans@5.3.1 — OFL-1.1
 @fontsource/pt-serif@5.3.1 — OFL-1.1
 @noble/hashes@2.5.1 — MIT
+@pdf-lib/fontkit@1.1.1 — MIT
+  Package metadata: https://www.npmjs.com/package/@pdf-lib/fontkit/v/1.1.1
 @tesseract.js-data/eng@1.0.0 — MIT
   Package metadata: https://www.npmjs.com/package/@tesseract.js-data/eng/v/1.0.0
 @tesseract.js-data/rus@1.0.0 — MIT
@@ -28,6 +30,7 @@ firebase@13.5.1 — Apache-2.0
 idb@8.0.4 — ISC
 lucide-react@1.96.0 — ISC
 next@16.4.6 — MIT
+pdf-lib@1.17.1 — MIT
 pdfjs-dist@6.5.438 — Apache-2.0
 pg@8.20.0 — MIT
 react@19.2.6 — MIT
@@ -1018,6 +1021,31 @@ next@16.4.6/license.md
 The MIT License (MIT)
 
 Copyright (c) 2025 Vercel, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+========================================================================
+pdf-lib@1.17.1/LICENSE.md
+
+MIT License
+
+Copyright (c) 2019 Andrew Dillon
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

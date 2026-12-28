@@ -156,6 +156,14 @@ Open **Settings → Reading → Enhance scans** (Настройки → Чтен
 
 **Preserve illustration colors** starts on. Bookworm estimates the paper tone and protects colorful regions. Pale artwork and strongly tinted paper can be hard to distinguish. Turn enhancement off to compare the original rendering. The filter applies to all rendered pages in this book, including covers, pages with OCR and image-only pages in text view. It runs before annotations and leaves the source file unchanged. The settings carry over to single-page focus.
 
+### Export a searchable PDF
+
+Open **Search → Download searchable PDF** (Поиск → Скачать PDF с текстовым слоем). Bookworm uses saved recognition results and processes any remaining scans before downloading the whole book. You can minimize Search and keep reading. Leave the book open until the download starts. **Stop** cancels the export and keeps completed OCR pages.
+
+For PDFs, Bookworm adds invisible, selectable words over scans and leaves pages with existing text alone. For CBZ and other illustrated books, it renders each page as a JPEG and adds the text layer. Pages with no detected words remain visible. If the entire book has no readable text, there is no download. Open the downloaded file in a PDF viewer and use **Ctrl+F** or **⌘F** to check the result.
+
+Export runs on this device and keeps the library original unchanged. The copy includes the page content and searchable text, excluding Bookworm notes and highlights. Treat the downloaded PDF as an unencrypted copy. Export assembles the complete PDF in memory, so large books may require more RAM than reading them.
+
 ## Note tabs
 
 Press **N**, click a spot on the page, write a note and choose a color. When you save it, a matching tab with the page number appears on the edge of the book. Existing notes get tabs automatically, including separate tabs for notes on the same page.
@@ -332,6 +340,7 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 - [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
 - [x] [Manage large collections](#sources-and-collections) with Calibre, OPDS catalogs, linked folders, collections, series, genres and tags.
 - [x] [Recognize Russian and English scans](#reading-scans) for search, selection and copying.
+- [x] [Export a searchable PDF](#export-a-searchable-pdf) with selectable text over scanned pages.
 
 ### Planned
 
@@ -359,7 +368,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
-| `node tests/ocr.mjs` | After building Pages, check background recognition during page turns, bilingual search, saved pages after reload and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
+| `node tests/ocr.mjs` | After building Pages, check background recognition during page turns, bilingual search, saved pages after reload, clipboard selection and searchable PDF downloads from CBZ and mixed PDF in Chromium |
 | `node tests/offline.mjs` with `BOOKWORM_LARGE_DIR` set | Use a folder with `300.pdf`, `300.cbz`, `300.epub` and corresponding `500.*` files of exactly 300 and 500 MiB. Use a PDF scan and illustrated archives with at least five pages. Repeat with `BOOKWORM_ENCRYPTED=1` for encrypted device storage. Set `BOOKWORM_TOUCH=1` to check the mobile warning in Chrome with touch emulation. |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |

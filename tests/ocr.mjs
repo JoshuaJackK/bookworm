@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
+import { PDFDocument } from "pdf-lib";
+import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { zipSync } from "fflate";
 
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
@@ -9,8 +11,42 @@ const base = "http://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 
+async function checkExport(page, scans, total) {
+  const pending = page.waitForEvent("download");
+  await page.getByText("Скачать PDF с текстовым слоем", { exact: true }).click();
+  const download = await pending;
+  assert.match(download.suggestedFilename(), /OCR\.pdf$/);
+  const file = await readFile(await download.path());
+  const pdf = await getDocument({ data: new Uint8Array(file),
+    standardFontDataUrl: process.cwd() + "/node_modules/pdfjs-dist/standard_fonts/" }).promise;
+  try {
+    assert.equal(pdf.numPages, total);
+    for (let i = 1; i <= total; i++) {
+      const sheet = await pdf.getPage(i);
+      const { items } = await sheet.getTextContent();
+      const text = items.map(item => item.str).join(" ").replace(/\s+/g, " ").trim();
+      if (i > scans) {
+        assert.equal(text, "Original digital text");
+        continue;
+      }
+      assert.match(text, /библиотека.*public library/i);
+      assert.equal(text.match(/library/gi).length, 1);
+      const english = items.find(item => /public/i.test(item.str));
+      const view = sheet.getViewport({ scale: 1 });
+      const [, y] = view.convertToViewportPoint(...english.transform.slice(4));
+      assert.ok(y / view.height > 0.15 && y / view.height < 0.29);
+      const ops = await sheet.getOperatorList();
+      assert.ok(ops.fnArray.includes(OPS.paintImageXObject));
+      assert.ok(ops.fnArray.some((op, j) => op === OPS.setTextRenderingMode && ops.argsArray[j][0] === 3));
+    }
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
 async function check(name, buffer, count = 1) {
   console.log("Checking", name);
+  const total = name.endsWith(".pdf") ? count + 1 : count;
   const page = await browser.newPage({ reducedMotion: "reduce", deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 }, permissions: ["clipboard-read", "clipboard-write"] });
   page.setDefaultTimeout(90000);
   const errors = [];
@@ -73,7 +109,8 @@ async function check(name, buffer, count = 1) {
   await restored.first().waitFor();
   assert.equal(await restored.count(), count);
   await page.getByText("Вся книга", { exact: true }).click();
-  await page.getByText(`Страниц с текстом: ${count} из ${count}`).waitFor();
+  await page.getByText(`Страниц с текстом: ${total} из ${total}`).waitFor();
+  await checkExport(page, count, total);
   assert.equal(workers, started);
   await page.getByText("Текст скана · стр. 1").click();
   const copy = page.getByText("Копировать", { exact: true });
@@ -112,7 +149,9 @@ try {
   await source.close();
   const png = Buffer.from(image.split(",")[1], "base64");
   await check("Scan.cbz", Buffer.from(zipSync({ "1.png": png, "2.png": png, "3.png": png })), 3);
-  await check("Scan.pdf", pdf);
+  const mixed = await PDFDocument.load(pdf);
+  mixed.addPage().drawText("Original digital text", { x: 40, y: 500 });
+  await check("Scan.pdf", Buffer.from(await mixed.save()));
 } finally {
   await browser.close();
 }

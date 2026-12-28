@@ -1,5 +1,6 @@
 "use client";
 
+import { FileDown } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLanguage } from "@/lib/client/i18n";
 import type { PageStore } from "@/lib/client/pageStore";
@@ -61,11 +62,12 @@ function ScanPage({ store, page, close }: { store: PageStore; page: number; clos
 export function ScanBadge({ store }: { store: PageStore }) {
   const { tr } = useLanguage();
   const { status, completed, total } = useSyncExternalStore(store.scans.subscribe, store.scans.snapshot);
-  if (status !== "running" && status !== "failed" && !store.saveFailed) return null;
-  const running = status === "running";
+  const running = status === "running" || status === "exporting";
+  if (!running && status !== "failed" && status !== "exportFailed" && !store.saveFailed) return null;
   return (
     <span className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-[#e6ca8d] px-1.5 text-[10px] leading-4 font-semibold text-black tabular-nums"
-      title={running ? tr("Распознавание · {0} из {1}", completed, total) : tr("Проверьте распознавание")}>
+      title={status === "exporting" ? tr("Создание PDF · {0} из {1}", completed, total)
+        : running ? tr("Распознавание · {0} из {1}", completed, total) : tr("Проверьте распознавание")}>
       {running ? Math.floor(completed * 100 / total) + "%" : "!"}
     </span>
   );
@@ -79,6 +81,7 @@ export default function ScanTools({ store, pages, onClose }: {
   const { scans } = store;
   const { status, completed, total, found } = useSyncExternalStore(scans.subscribe, scans.snapshot);
 
+  const busy = status === "running" || status === "exporting";
   return (
     <section className="mb-3 rounded-2xl bg-white/5 p-3 text-xs">
       <h3 className="mb-1 text-sm font-semibold">{tr("Распознать сканы")}</h3>
@@ -87,7 +90,7 @@ export default function ScanTools({ store, pages, onClose }: {
         {tr("Не все страницы сохранены. Проверьте свободное место и повторите попытку.")}
       </p>}
       <div className="flex flex-wrap gap-2">
-        {status === "running" ? <>
+        {busy ? <>
           <button className={button} onClick={onClose}>{tr("Свернуть и читать")}</button>
           <button className={button} onClick={() => scans.stop()}>{tr("Остановить")}</button>
         </> : <>
@@ -97,7 +100,17 @@ export default function ScanTools({ store, pages, onClose }: {
         {pages.filter(n => store.hasScan(n) && store.cachedWords(n).length).map(n =>
           <button className={button} key={n} onClick={() => setPreview(n)}>{tr("Текст скана · стр. {0}", n)}</button>)}
       </div>
+      {!busy && <div className="mt-3 border-t border-white/10 pt-3">
+        <button className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#e6ca8d] px-3 py-2 font-semibold text-neutral-900 hover:bg-[#f5dca9]"
+          onClick={() => scans.run(store, "pdf")}>
+          <FileDown size={16} /> {tr("Скачать PDF с текстовым слоем")}
+        </button>
+        <p className="mt-1.5 text-white/65">{tr("Перед скачиванием распознаем оставшиеся страницы книги.")}</p>
+      </div>}
       <p className="mt-2 empty:hidden" role="status">
+        {status === "exporting" && (completed === total ? tr("Сохранение PDF…") : tr("Создание PDF · {0} из {1}", completed, total))}
+        {status === "exported" && tr("PDF готов. Проверьте загрузки браузера.")}
+        {status === "exportFailed" && tr("Не удалось создать PDF. Проверьте свободную память и доступ к исходному файлу.")}
         {status === "running" && tr("Распознавание · {0} из {1}", completed, total)}
         {status === "failed" && tr("Ошибка распознавания. Повторите попытку.")}
         {status === "done" && (found ? tr("Страниц с текстом: {0} из {1}", found, total) : tr("Текст не распознан."))}
