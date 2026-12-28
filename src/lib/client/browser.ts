@@ -1,4 +1,5 @@
 import { newRevision, resolveWrite, type NoteVersion } from "./conflicts";
+import { source } from "./bookSource";
 import { openDB, type DBSchema } from "idb";
 import type { Annotation, BookMeta, Classification } from "../types";
 
@@ -97,7 +98,7 @@ export async function uploadBook(file: Blob, meta: Classification & Pick<BookMet
 export async function downloadBook(book: BookMeta, progress: (p: number) => void) {
   const file = await (await library()).get("files", book.id);
   if (!file) throw new Error("Файл книги не найден в браузере");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (file.size !== book.size) throw new Error("Invalid size");
   progress(1);
-  return bytes;
+  return source(file);
 }

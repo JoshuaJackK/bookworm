@@ -1,4 +1,6 @@
 import { type Annotation, type BookMeta, MAX_FILE_SIZE } from "../types";
+import { bookHash } from "./bookSource";
+import { checkSpace, warnMobile } from "./capacity";
 import { archiveWriter, archiveReader } from "./archiveFile";
 import { canonical, fingerprint, portable, valid } from "./backup";
 import { annotationHistory, cloudCode, downloadBook, getBook, importVersion, isStatic, libraryKey,
@@ -73,9 +75,8 @@ export async function exportLibrary(password: string, progress: Progress) {
     const { edits } = await createJournal(item.id, () => {}, () => {});
     if (edits.length) throw new Error(tr("Откройте «{0}» и дождитесь сохранения пометок.", item.title));
     const history = await versions(item.id, annotations);
-    const bytes = await downloadBook(book, p => progress(i + p * .8, books.length, book.title));
-    const sha256 = await fingerprint(bytes);
-    if (book.sha256 && sha256 !== book.sha256) throw new Error(tr("Файл книги повреждён."));
+    const input = await downloadBook(book, () => {});
+    const sha256 = book.sha256 || await bookHash(input);
     const entry: Entry = {
       book: { ...book, sha256 }, marks: annotations.map(portable), history,
       preferences: preferences(JSON.parse(localStorage.getItem(prefs + book.id) ?? "{}")),
@@ -83,7 +84,11 @@ export async function exportLibrary(password: string, progress: Progress) {
     };
     checkEntry(entry);
     await writer.json(entry);
-    await writer.append(bytes);
+    const digest = await bookHash(input, async (part, offset) => {
+      await writer.append(part);
+      progress(i + (offset + part.length) / book.size, books.length, book.title);
+    });
+    if (digest !== sha256) throw new Error(tr("Файл книги повреждён."));
   }
   if (identity() !== owner) throw new Error("Library changed");
   return writer.finish();
@@ -110,20 +115,24 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
   if (!Number.isSafeInteger(count) || count < 1 || count > file.size / 40 || typeof lamp !== "boolean")
     throw new Error("Invalid library");
   const defaults = sanitize(preferences(settings));
-  let annotations = 0, archived = 0;
+  let annotations = 0, archived = 0, largest = 0;
   for (let i = 0; i < count; i++) {
     const entry: Entry = await reader.json();
     checkEntry(entry);
     progress(i, count, entry.book.title);
-    const bytes = await reader.read();
-    if (bytes.length !== entry.book.size || await fingerprint(bytes) !== entry.book.sha256)
-      throw new Error("Invalid file");
+    const { size, sha256 } = entry.book;
+    largest = Math.max(largest, size);
+    const hash = await bookHash({ size, parts: reader.parts(size) }, (part, offset) => {
+      progress(i + (offset + part.length) / size, count, entry.book.title);
+    });
+    if (hash !== sha256) throw new Error("Invalid file");
     annotations += entry.marks.length;
     if (entry.book.archivedAt) archived++;
   }
   reader.finish();
 
   async function restore(includeSettings: boolean, report: Progress) {
+    warnMobile(largest);
     const source = cursor();
     await source.json();
     const books = await listBooks();
@@ -133,10 +142,11 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
       const { book, marks, history, preferences: overrides, position }: Entry = await source.json();
       const { title, author, pageCount, color, shelf, lastPage, lastOpenedAt, createdAt, sha256 } = book;
       report(i, count, title);
-      const bytes = await source.read();
+      const input = { size: book.size, parts: source.parts(book.size) };
       let dest = await findByContent(books, sha256!, book.size);
       let existing: Annotation[] = [];
       if (dest) {
+        if (await bookHash(input) !== sha256) throw new Error("Invalid file");
         if (dest.pageCount !== pageCount) throw new Error("Different edition");
         existing = (await getBook(dest.id)).annotations;
         merged++;
@@ -145,7 +155,8 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
         const meta = { title, author, pageCount, color, shelf: shelf ?? "", sha256, lastPage, lastDevice: "",
           collections, series, seriesIndex, genres, tags,
           lastOpenedAt, createdAt, ...(book.archivedAt ? { archivedAt: book.archivedAt } : {}) };
-        dest = await uploadBook(new Blob([bytes]), meta, p => report(i + p * .7, count, title));
+        await checkSpace(book.size);
+        dest = await uploadBook(input, meta, p => report(i + p * .7, count, title));
         if (remoteLibrary()) existing = (await getBook(dest.id)).annotations;
         books.push(dest);
         added++;

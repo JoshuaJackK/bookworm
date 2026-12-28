@@ -150,11 +150,15 @@ export class PageStore {
   }
 
   private evict() {
-    if (this.entries.size <= 16) return;
+    const limit = matchMedia("(pointer: coarse)").matches ? 8 : 16;
+    if (this.entries.size <= limit) return;
     const old = [...this.entries.values()].filter((e) => !this.pinned.has(e.n)).sort((a, b) => a.used - b.used);
-    for (const e of old.slice(0, this.entries.size - 16)) {
+    for (const e of old.slice(0, this.entries.size - limit)) {
       e.texture.dispose();
-      e.canvas.width = e.canvas.height = 1;
+      // A held reference page can still be using e.raw after eviction.
+      for (const canvas of [e.canvas, e.inked?.canvas, e.reversePrint]) {
+        if (canvas) canvas.width = canvas.height = 1;
+      }
       this.entries.delete(e.n);
     }
   }
@@ -249,12 +253,14 @@ export class PageStore {
       }).catch(() => {});
     }
     const inner = makeCanvas(viewport.width, viewport.height);
-    await page.render({ canvas: inner, viewport }).promise;
+    try { await page.render({ canvas: inner, viewport }).promise; }
+    finally { page.cleanup(); }
     const out = makeCanvas(W, H);
     const ctx = out.getContext("2d")!;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, W, H);
     ctx.drawImage(inner, Math.round((W - inner.width) / 2), Math.round((H - inner.height) / 2));
+    inner.width = inner.height = 1;
     return out;
   }
 

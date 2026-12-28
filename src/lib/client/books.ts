@@ -1,6 +1,7 @@
 import { openPdf, readOutline } from "./pdf";
 import { translate as tr } from "./i18n";
-import { paginate, type Block } from "./flow";
+import type { BookSource } from "./bookSource";
+import { paginate, type Block, type Picture } from "./flow";
 import { labels, volume, type BookDetails } from "./classification";
 
 function invalid(): never {
@@ -25,10 +26,9 @@ const elements = (root: Document | Element, tag: string) =>
 const value = (root: Document | Element, tag: string) =>
   elements(root, tag)[0]?.textContent?.trim() ?? "";
 const imageName = /\.(png|jpe?g|webp|gif|avif|bmp)$/i;
-const blob = (data: Uint8Array) => new Blob([data.slice().buffer]);
 
 // Only extract text and embedded illustrations. Never mount book markup in the app.
-function content(root: Element, picture: (src: string) => Blob | undefined, blocks: Block[]) {
+function content(root: Element, picture: (src: string) => Picture | undefined, blocks: Block[]) {
   let buffer = "";
   function flush(heading: boolean) {
     const text = buffer.trim();
@@ -68,7 +68,10 @@ function fb2(text: string, blocks: Block[]) {
   const pictures = new Map(elements(doc, "binary").map(el => ["#" + el.getAttribute("id"), el]));
   const picture = (src: string) => {
     const data = pictures.get(src)?.textContent;
-    if (data) return blob(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+    if (data) {
+      const image = new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]);
+      return () => createImageBitmap(image);
+    }
   };
   for (const el of [...elements(info, "coverpage"), ...elements(doc, "body")]) {
     blocks.push({ break: true });
@@ -104,64 +107,95 @@ function relative(path: string, href: string) {
   return decodeURIComponent(url.pathname.slice(1));
 }
 
-async function archive(bytes: Uint8Array, blocks: Block[], expected?: string) {
-  const { unzipSync } = await import("fflate");
+async function archive(input: BookSource, blocks: Block[], expected?: string) {
+  const { Reader, ZipReader, BlobWriter, Uint8ArrayWriter } = await import("@zip.js/zip.js/lib/zip-core-native.js");
+  const MiB = 1024 * 1024;
+  function tooLarge(): never { throw new Error(tr("Слишком большой объём данных в архиве.")); }
+  const reader = new Reader(input);
+  reader.size = input.size;
+  reader.readUint8Array = (offset, length) => {
+    // This also bounds allocations for the central directory itself.
+    if (length > 16 * MiB) tooLarge();
+    return input.read(offset, length);
+  };
+  const zip = new ZipReader(reader, { useWebWorkers: false, checkSignature: true });
+  const files = new Map<string, import("@zip.js/zip.js").FileEntry>();
   let size = 0, count = 0;
-  const files = unzipSync(bytes, { filter(entry) {
-    if (++count > 12000 || (size += entry.originalSize) > 384 * 1024 * 1024)
-      throw new Error(tr("Слишком большой объём данных в архиве."));
-    return !entry.name.endsWith("/") && !entry.name.startsWith("__MACOSX/");
-  } });
-  const container = files["META-INF/container.xml"];
-  if (!container) {
+  for await (const entry of zip.getEntriesGenerator()) {
+    if (++count > 12000 || !Number.isSafeInteger(entry.uncompressedSize) ||
+        (size += entry.uncompressedSize) > 1024 * MiB) tooLarge();
+    if (entry.directory || entry.filename.startsWith("__MACOSX/")) continue;
+    if (entry.encrypted) invalid();
+    files.set(entry.filename, entry);
+  }
+  // Pagination keeps text, but only references illustrations. Serialize image
+  // extraction even when the renderer prefetches both sides of a spread.
+  let pending = Promise.resolve();
+  function picture(path: string): Picture | undefined {
+    const entry = files.get(path);
+    if (!entry) return;
+    if (entry.uncompressedSize > 64 * MiB) tooLarge();
+    return () => {
+      const next = pending.then(async () => createImageBitmap(await entry.getData(new BlobWriter())));
+      pending = next.then(() => {}, () => {});
+      return next;
+    };
+  }
+  let markup = 0;
+  async function documentAt(path: string) {
+    const entry = files.get(path);
+    if (!entry) invalid();
+    if (entry.uncompressedSize > 16 * MiB || (markup += entry.uncompressedSize) > 64 * MiB) tooLarge();
+    return xml(decode(await entry.getData(new Uint8ArrayWriter())));
+  }
+
+  const container = "META-INF/container.xml";
+  if (!files.has(container)) {
     if (expected === "epub") invalid();
-    const names = Object.keys(files).filter(name => imageName.test(name))
+    const names = [...files.keys()].filter(name => imageName.test(name))
       .sort(new Intl.Collator("en", { numeric: true }).compare);
-    for (const name of names) blocks.push({ image: blob(files[name]) });
+    for (const name of names) blocks.push({ image: picture(name)! });
     return { title: "", author: "" };
   }
   if (expected === "cbz") invalid();
-  const path = elements(xml(decode(container)), "rootfile")[0]?.getAttribute("full-path");
-  if (!path || !files[path]) invalid();
-  const pkg = xml(decode(files[path]));
+  const path = elements(await documentAt(container), "rootfile")[0]?.getAttribute("full-path");
+  if (!path) invalid();
+  const pkg = await documentAt(path);
   const manifest = new Map(elements(pkg, "item").map(el =>
     [el.getAttribute("id"), relative(path, el.getAttribute("href") ?? "")]));
   const coverId = elements(pkg, "meta").find(el => el.getAttribute("name") === "cover")?.getAttribute("content");
   const coverItem = elements(pkg, "item").find(el => el.getAttribute("properties")?.split(/\s+/).includes("cover-image"));
   const coverPath = manifest.get(coverItem?.getAttribute("id") || coverId || "");
-  const cover = coverPath && files[coverPath] ? blob(files[coverPath]) : undefined;
+  const cover = coverPath ? picture(coverPath) : undefined;
   for (const item of elements(pkg, "itemref")) {
     const file = manifest.get(item.getAttribute("idref"));
-    if (!file || !files[file]) invalid();
+    if (!file || !files.has(file)) invalid();
     blocks.push({ break: true });
     if (imageName.test(file)) {
-      blocks.push({ image: blob(files[file]) });
+      blocks.push({ image: picture(file)! });
       continue;
     }
-    const chapter = xml(decode(files[file]));
+    const chapter = await documentAt(file);
     const body = elements(chapter, "body")[0] ?? chapter.documentElement;
-    content(body, src => {
-      const data = files[relative(file, src)];
-      return data ? blob(data) : undefined;
-    }, blocks);
+    content(body, src => picture(relative(file, src)), blocks);
   }
   return { cover, ...packageDetails(pkg) };
 }
 
 // Storage retains original bytes, including for libraries created before multi-format support.
-export async function openBook(bytes: Uint8Array, expected?: string) {
-  const head = new TextDecoder().decode(bytes.subarray(0, 1024));
+export async function openBook(input: BookSource, expected?: string) {
+  const head = new TextDecoder().decode(await input.read(0, Math.min(1024, input.size)));
   if (expected === "pdf" || (!expected && head.includes("%PDF-") && !head.startsWith("PK"))) {
-    const pdf = await openPdf(bytes);
+    const pdf = await openPdf(input);
     const info = ((await pdf.getMetadata().catch(() => null))?.info ?? {}) as { Title?: string; Author?: string };
     return { pdf, title: info.Title?.trim(), author: info.Author, numPages: pdf.numPages };
   }
   const blocks: Block[] = [];
-  let meta: BookDetails & { cover?: Blob } = { title: "", author: "" };
+  let meta: BookDetails & { cover?: Picture } = { title: "", author: "" };
   if (head.startsWith("PK\u0003\u0004") || expected === "epub" || expected === "cbz") {
-    meta = await archive(bytes, blocks, expected);
+    meta = await archive(input, blocks, expected);
   } else {
-    const text = decode(bytes);
+    const text = decode(await input.read(0, input.size));
     if (/<(?:\w+:)?FictionBook[\s>]/i.test(text)) meta = fb2(text, blocks);
     else {
       if (expected === "fb2" || text.includes("\0")) invalid();

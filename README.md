@@ -58,7 +58,9 @@ Bookworm now opens EPUB, FB2, TXT and CBZ files alongside PDF. Existing PDFs, bo
 | TXT | Bookworm paginates plain text and uses the filename as the title. Supported encodings include UTF-8, Windows-1251 and UTF-16 with a byte order mark. |
 | CBZ | Each image becomes a page. Bookworm sorts filenames numerically, so `2.jpg` comes before `10.jpg`. |
 
-The file size limit is **120 MB per book**. EPUB and CBZ archives can contain up to 12,000 entries and 384 MiB of uncompressed data. Use DRM-free files. For password-protected PDFs, remove the password before importing.
+The file size limit is **300 MB per book** (300 MiB, or 314,572,800 bytes). On phones and touch devices, Bookworm warns before importing files of 200 MiB or more because the browser may close the tab if memory runs low. Bookworm checks available browser storage when the browser supplies an estimate.
+
+EPUB and CBZ archives can contain up to 12,000 entries and **1 GiB of uncompressed data**. Images are extracted one at a time on demand. Each image can be up to 64 MiB. The ZIP directory and each EPUB markup file can be up to 16 MiB each, with a 64 MiB total for markup read during pagination. Use DRM-free files. For password-protected PDFs, remove the password before importing.
 
 ### Import several books
 
@@ -241,7 +243,7 @@ Use **Library backup** (Копия библиотеки) in the shelf toolbar on
 
 Matching files keep their current metadata, progress and edits. Restore adds missing annotations and history, counts conflicting marks and leaves the current versions in place. If storage or connectivity runs out, completed books remain available. Run restore again to finish. Allow space for the archive and keep the tab open. Each book can have up to 64 MiB of archive metadata, including its annotations and history.
 
-The browser encrypts the archive using Web Crypto with AES-256-GCM and a password-derived key (PBKDF2-HMAC-SHA-256, 600,000 iterations). Library access codes, temporary pins and device credentials stay out of the archive. Finish pending saves before exporting.
+New archives store book data in individually authenticated 4 MiB chunks. This version can restore older archives. Update Bookworm on the receiving device before opening a new archive. The browser encrypts the archive using Web Crypto with AES-256-GCM and a password-derived key (PBKDF2-HMAC-SHA-256, 600,000 iterations). Library access codes, temporary pins and device credentials stay out of the archive. Finish pending saves before exporting.
 
 ### Portable backups
 
@@ -324,7 +326,7 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 
 ### Planned
 
-- [ ] Raise the current 120 MB limit per book.
+- [ ] Validate 300 MiB books on a low-memory laptop, Android phone and iPhone before release.
 - [ ] **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
@@ -349,6 +351,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
+| `node tests/offline.mjs` with `BOOKWORM_LARGE_DIR` set | Use a folder with `300.pdf`, `300.cbz`, `300.epub` and corresponding `500.*` files of exactly 300 and 500 MiB. Use a PDF scan and illustrated archives with at least five pages. Repeat with `BOOKWORM_ENCRYPTED=1` for encrypted device storage. Set `BOOKWORM_TOUCH=1` to check the mobile warning in Chrome with touch emulation. |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |
 | `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |
@@ -382,7 +385,8 @@ Bookworm’s original code and documentation are available under the [MIT Licens
 | --- | --- |
 | [Three.js](https://threejs.org/) · 3D rendering | MIT |
 | [PDF.js](https://mozilla.github.io/pdf.js/) · PDF rendering and text extraction | Apache-2.0, with separate notices for bundled CMaps, fonts and WebAssembly components |
-| Next.js, React, React DOM, fflate, node-postgres | MIT |
+| Next.js, React, React DOM, fflate, node-postgres, @noble/hashes | MIT |
+| @zip.js/zip.js | BSD-3-Clause |
 | Firebase JavaScript SDK, Drizzle ORM, PGlite | Apache-2.0 |
 | idb | ISC |
 | Lucide React | ISC, with MIT for icons derived from Feather |

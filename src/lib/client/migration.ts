@@ -1,3 +1,5 @@
+import { bookHash, source as fromBytes } from "./bookSource";
+import { checkSpace } from "./capacity";
 import { getBook, service } from "./api";
 import * as browser from "./browser";
 import { canonical, fingerprint } from "./backup";
@@ -20,20 +22,20 @@ export async function migrateLibrary(source: "browser" | "legacy", progress: (fr
   const known = await device.list();
   for (const [index, old] of books.entries()) {
     if (device.scope !== libraryScope()) throw new Error("Library changed");
-    const bytes = source === "browser" ? await browser.downloadBook(old, () => {}) : await remote.legacyFile(old);
-    const sha256 = await fingerprint(bytes);
-    if (old.size !== bytes.length || (old.sha256 && old.sha256 !== sha256)) throw new Error("Invalid original");
+    const input = source === "browser" ? await browser.downloadBook(old, () => {}) : fromBytes(await remote.legacyFile(old));
+    const sha256 = await bookHash(input);
+    if (old.size !== input.size || (old.sha256 && old.sha256 !== sha256)) throw new Error("Invalid original");
     old.sha256 = sha256;
     const found = known.find(b => b.sha256 === sha256 || b.id === old.id);
     const book: BookMeta = { ...(found ?? old), sha256, chunkCount: 1, lastDevice: "", archivedAt: null };
-    if (found && await fingerprint(await device.file(found)) !== sha256) throw new Error("Different local file");
     const annotations = source === "browser" ? (await browser.getBook(old.id)).annotations
       : await remote.legacyMarks(old.id);
     if (!found) {
-      await device.save({ book, annotations }, bytes);
+      await checkSpace(old.size);
+      await device.save({ book, annotations }, input);
       known.push(book);
     }
-    await device.file(book);
+    if (await bookHash(await device.file(book)) !== sha256) throw new Error("Different local file");
     if (device.scope !== libraryScope()) throw new Error("Library changed");
     await remote.ensure(sha256);
     const synced = await remote.getReading(sha256);
@@ -71,7 +73,7 @@ export async function removeLegacyFiles(books: BookMeta[]) {
   for (const old of books) {
     const match = local.find(b => b.id === old.id || (old.sha256 && b.sha256 === old.sha256));
     if (!match || !(old.sha256 || match.sha256)) throw new Error("Missing original");
-    const sha256 = await fingerprint(await device.file(match));
+    const sha256 = await bookHash(await device.file(match));
     if (sha256 !== (old.sha256 || match.sha256) || device.scope !== libraryScope()) throw new Error("Invalid original");
     await remote.removeLegacy({ ...old, sha256 });
   }

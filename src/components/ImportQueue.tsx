@@ -46,6 +46,10 @@ export function useImportQueue(finish: (id?: string) => Promise<void>) {
           if (!selected || status !== "duplicate") selected = book.id;
           rows[index] = { ...row, status, message: status === "duplicate" ? book.title : undefined };
         } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            rows[index] = { ...row, status: "canceled", message: err.message };
+            continue;
+          }
           const msg = (err as Error).message;
           rows[index] = { ...row, status: "failed", message: /password/i.test(msg)
             ? tr("PDF защищён паролем — снимите защиту и попробуйте снова.") : tr("Не удалось добавить книгу: {0}", tr(msg)) };

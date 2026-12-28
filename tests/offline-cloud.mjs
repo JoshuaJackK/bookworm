@@ -62,7 +62,7 @@ try {
       void createJournal(id, failed => { if (failed) asyncResolve(); }, () => {}).then(({queue}) =>
         queue.add({key:"page",value:7}));
     });
-    return [foreign.length, book.title, new TextDecoder().decode(bytes)];
+    return [foreign.length, book.title, new TextDecoder().decode(await bytes.read(0, bytes.size))];
   }, id), [0, "Private title", "private text"]);
   await page.context().setOffline(false);
   await page.reload();
@@ -143,7 +143,7 @@ try {
     await migration.removeLegacyFiles(old);
     const cloud = await api.service();
     const bytes = await api.downloadBook(data.book, () => {});
-    return [new TextDecoder().decode(bytes), data.annotations[0].type, data.book.lastPage,
+    return [new TextDecoder().decode(await bytes.read(0, bytes.size)), data.annotations[0].type, data.book.lastPage,
       (await cloud.legacyBooks()).length, (await cloud.getReading(book.sha256)).annotations.length];
   }), ["legacy local book", "bookmark", 3, 0, 1]);
   console.log("Firestore local files, isolation, offline replay, renamed files, distinct hashes and legacy migration passed");
@@ -185,7 +185,7 @@ try {
     const {book, annotations} = await api.getBook(id);
     const file = await api.downloadBook(book, () => {});
     const remote = await api.service();
-    return [rejected, new TextDecoder().decode(file), book.tags, annotations[0].data.text,
+    return [rejected, new TextDecoder().decode(await file.read(0, file.size)), book.tags, annotations[0].data.text,
       (await remote.getReading(book.sha256)).progress.lastPage, (await remote.getReading(remoteOnly)).progress.lastPage];
   }, {next, id, remoteOnly}), [true, "private text", ["personal"], "my note", 10, 5]);
   console.log("Rotation kept device profiles, pending edits and reading data for books missing on both devices");

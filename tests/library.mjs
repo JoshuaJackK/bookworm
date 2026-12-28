@@ -59,6 +59,26 @@ try {
   }), "base64");
   const scan = { name: "A.cbz", mimeType: "application/zip", buffer: Buffer.from(zipSync({ "1.png": png, "2.png": png })) };
   const text = { name: "B.txt", mimeType: "text/plain", buffer: Buffer.from("A chapter\n".repeat(80)) };
+  const input = source.locator("input[type=file]").first();
+  await source.evaluate(() => {
+    navigator.storage.estimate = async () => ({ quota: 10000000, usage: 9999999 });
+  });
+  await input.setInputFiles(scan);
+  await source.getByText(/enough browser storage/).waitFor();
+  await button(source, "Done").click();
+  assert.equal((await snapshot(source)).books.length, 0);
+  await source.evaluate(() => { delete navigator.storage.estimate; });
+
+  // A declared total over 1 GiB must fail before loading any page.
+  const oversized = Buffer.from(scan.buffer);
+  const dir = oversized.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+  assert.ok(dir > 0);
+  oversized.writeUInt32LE(1024 ** 3, dir + 24);
+  await input.setInputFiles({ ...scan, buffer: oversized });
+  await source.getByText(/expanded archive is too large/).waitFor();
+  await button(source, "Done").click();
+  assert.equal((await snapshot(source)).books.length, 0);
+  console.log("Storage preflight and expanded ZIP limit passed");
   await source.locator("input[type=file]").first().setInputFiles([
     text, { ...text, name: "Renamed.txt" }, { ...text, name: "empty.txt", buffer: Buffer.alloc(0) }, scan,
   ]);

@@ -1,9 +1,9 @@
 import type { BookMeta } from "../types";
 import { downloadBook as readFile } from "./api";
-import { fingerprint } from "./backup";
+import { bookHash } from "./bookSource";
 
 export async function verifiedHash(book: BookMeta) {
-  const hash = await fingerprint(await readFile(book, () => {}));
+  const hash = await bookHash(await readFile(book, () => {}));
   if (book.sha256 && book.sha256 !== hash) throw new Error("Invalid book digest");
   return hash;
 }

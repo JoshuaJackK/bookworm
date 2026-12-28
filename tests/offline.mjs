@@ -13,7 +13,8 @@ const types = {
 };
 // Chrome disables PWA installation in incognito contexts. Use a temporary profile.
 const context = await chromium.launchPersistentContext("", { channel: "chrome", args: ["--enable-unsafe-swiftshader"],
-  viewport: { width: 940, height: 680 }, reducedMotion: "reduce" });
+  viewport: process.env.BOOKWORM_TOUCH ? { width: 412, height: 860 } : { width: 940, height: 680 },
+  hasTouch: !!process.env.BOOKWORM_TOUCH, reducedMotion: "reduce" });
 const errors = [];
 async function profile(handler, path = "/") {
   let disconnected = false;
@@ -48,8 +49,8 @@ async function receiveSyncLink(page, field, code) {
   assert.equal(await field.inputValue(), code);
 }
 
-async function localTest() {
-  const { page, button, offline, close } = await profile(async (req, res) => {
+function staticProfile() {
+  return profile(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const path = resolve("site/out", "." + decodeURIComponent(url.pathname.slice("/bookworm".length)) +
       (url.pathname.endsWith("/") ? "index.html" : ""));
@@ -59,6 +60,10 @@ async function localTest() {
     }
     res.writeHead(404).end();
   }, "/bookworm/");
+}
+
+async function localTest() {
+  const { page, button, offline, close } = await staticProfile();
   await offline(true);
   await page.reload();
   await button("About Bookworm").click();
@@ -248,8 +253,30 @@ async function remoteTest() {
 }
 
 try {
-  await localTest();
-  await remoteTest();
+  if (process.env.BOOKWORM_LARGE_DIR) {
+    const { largeBooks } = await import("./large-books.mjs");
+    if (process.env.BOOKWORM_ENCRYPTED) {
+      const app = next({ dev: false });
+      await app.prepare();
+      const handler = app.getRequestHandler();
+      const encryptedProfile = () => {
+        let progress = { lastPage: 1, lastOpenedAt: null };
+        return profile(async (req, res) => {
+          if (!req.url.startsWith("/api/")) return handler(req, res);
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          if (req.method === "PATCH") progress = JSON.parse(Buffer.concat(chunks));
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ progress, annotations: [], books: [] }));
+        });
+      };
+      try { await largeBooks(encryptedProfile, process.env.BOOKWORM_LARGE_DIR); }
+      finally { await app.close(); }
+    } else await largeBooks(staticProfile, process.env.BOOKWORM_LARGE_DIR);
+  } else {
+    await localTest();
+    await remoteTest();
+  }
   assert.deepEqual(errors, []);
 } catch (e) {
   for (const page of context.pages()) {

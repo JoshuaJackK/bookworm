@@ -1,13 +1,19 @@
 import { openDB, type DBSchema } from "idb";
 import type { BookMeta, Annotation } from "../types";
-import { fingerprint } from "./backup";
+import { bookHash, chunkSize, source, type BookSource, type BookStream, type Bytes } from "./bookSource";
 import { translate as tr } from "./i18n";
 import { deviceScope, libraryScope, storageId } from "./storage";
 
 export type Snapshot = { book: BookMeta; annotations: Annotation[] };
 type Box = { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 type Store = { key: [string, string]; value: Box };
-interface Copies extends DBSchema { snapshots: Store; files: Store }
+// Legacy files have a single IV and ArrayBuffer. New files store packed
+// [12 byte IV, ciphertext, 16 byte tag] records in one atomic IndexedDB Blob.
+type Packed = { version: 2; data: Blob };
+interface Copies extends DBSchema {
+  snapshots: Store;
+  files: { key: Store["key"]; value: Box | Packed };
+}
 const connect = () => openDB<Copies>("bookworm-offline", 1, {
   upgrade(db) {
     db.createObjectStore("snapshots");
@@ -38,15 +44,28 @@ export async function openDevice() {
     if (!box) return;
     const data = JSON.parse(new TextDecoder().decode(await unseal("snapshot/" + id, box))) as Snapshot;
     if (!data.book.sha256) {
-      data.book.sha256 = await fingerprint(await file(data.book));
+      data.book.sha256 = await bookHash(await file(data.book));
       await save(data);
     }
     return data;
   }
-  async function save(data: Snapshot, bytes?: Uint8Array<ArrayBuffer>) {
+  const partPath = (book: BookMeta, offset: number) =>
+    "file/v2/" + book.id + "/" + book.size + "/" + offset;
+
+  async function encrypt(book: BookMeta, input: BookSource | BookStream, progress?: (p: number) => void): Promise<Packed> {
+    const parts: Blob[] = [];
+    const hash = await bookHash(input, async (part, offset) => {
+      const { iv, data } = await seal(partPath(book, offset), part);
+      parts.push(new Blob([iv, data]));
+      progress?.((offset + part.length) / input.size);
+    });
+    if (input.size !== book.size || hash !== book.sha256) throw new Error(tr("Файл книги повреждён."));
+    return { version: 2, data: new Blob(parts) };
+  }
+  async function save(data: Snapshot, input?: BookSource | BookStream, progress?: (p: number) => void) {
     const id = data.book.id;
     const box = await seal("snapshot/" + id, encoder.encode(JSON.stringify(data)));
-    const file = bytes && await seal("file/" + id, bytes);
+    const file = input && await encrypt(data.book, input, progress);
     if (scope !== libraryScope()) throw new Error("Library changed");
     const tx = db.transaction(["snapshots", "files"], "readwrite");
     // A late refresh must not recreate a file removed on this device.
@@ -78,13 +97,45 @@ export async function openDevice() {
     await Promise.all([tx.objectStore("snapshots").delete(address(id)),
       tx.objectStore("files").delete(address(id)), tx.done]);
   }
-  async function file(book: BookMeta) {
+  async function file(book: BookMeta): Promise<BookSource> {
     const box = await db.get("files", address(book.id));
     if (!box) throw new Error(tr("Файл книги не найден в браузере"));
-    const bytes = new Uint8Array(await unseal("file/" + book.id, box));
-    if (bytes.length !== book.size || (book.sha256 && await fingerprint(bytes) !== book.sha256))
+    if ("iv" in box) {
+      const bytes = new Uint8Array(await unseal("file/" + book.id, box));
+      if (bytes.length !== book.size) throw new Error(tr("Файл книги повреждён."));
+      return source(bytes);
+    }
+    const blob = box.data;
+    const overhead = 12 + 16;
+    if (box.version !== 2 || box.data.size !== book.size + overhead * Math.ceil(book.size / chunkSize))
       throw new Error(tr("Файл книги повреждён."));
-    return bytes;
+    // Reuse the last decrypted block for nearby ZIP headers and PDF ranges.
+    let cached: { index: number; bytes: Bytes } | undefined;
+    async function block(index: number) {
+      if (cached?.index === index) return cached.bytes;
+      const start = index * (chunkSize + overhead);
+      const packed = await blob.slice(start, start + chunkSize + overhead).arrayBuffer();
+      const bytes = new Uint8Array(await crypto.subtle.decrypt(
+        params(partPath(book, index * chunkSize), new Uint8Array(packed, 0, 12)), key, new Uint8Array(packed, 12)));
+      cached = { index, bytes };
+      return bytes;
+    }
+    return {
+      size: book.size,
+      async read(offset, length) {
+        if (offset < 0 || length < 0 || offset + length > book.size) throw new Error("Invalid range");
+        const result = new Uint8Array(length);
+        for (let n = 0; n < length;) {
+          const pos = offset + n;
+          const bytes = await block(Math.floor(pos / chunkSize));
+          const start = pos % chunkSize;
+          const part = bytes.subarray(start, start + length - n);
+          result.set(part, n);
+          n += part.length;
+        }
+        return result;
+      },
+    };
   }
   return { get, list, remove, file, save, scope };
 }

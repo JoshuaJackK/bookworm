@@ -1,6 +1,7 @@
 import { MAX_FILE_SIZE, type BookMeta } from "../types";
-import { downloadBook, patchBook, uploadBook } from "./api";
-import { fingerprint } from "./backup";
+import { patchBook, uploadBook } from "./api";
+import { bookHash, source } from "./bookSource";
+import { checkSpace, warnMobile } from "./capacity";
 import { findByContent } from "./matching";
 import { openBook } from "./books";
 import { rememberCover } from "./coverArt";
@@ -39,26 +40,21 @@ export async function droppedBooks(data: DataTransfer) {
   return found;
 }
 
-async function identical(books: BookMeta[], bytes: Uint8Array<ArrayBuffer>, hash?: string) {
-  if (hash) return findByContent(books, hash, bytes.length);
-  // HTTP installations without Web Crypto can still compare byte-for-byte.
-  for (const book of books) {
-    if (book.size !== bytes.length) continue;
-    const other = await downloadBook(book, () => {});
-    if (other.every((b, i) => b === bytes[i])) return book;
-  }
-}
-
 export async function importBook(file: File, known: BookMeta[], shelf: string, progress: (p: number) => void,
   details: BookDetails = {}) {
   const format = file.name.match(extension)?.[1].toLowerCase() ?? (file.type === "application/pdf" ? "pdf" : null);
   if (!format) throw new Error(tr("Поддерживаются PDF, EPUB, FB2, TXT и CBZ."));
   if (!file.size) throw new Error(tr("Пустой файл"));
-  if (file.size > MAX_FILE_SIZE) throw new Error(tr("Файл больше 120 МБ."));
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = crypto.subtle ? await fingerprint(bytes) : undefined;
-  progress(.1);
-  const match = await identical(known, bytes, sha256);
+  if (file.size > MAX_FILE_SIZE) throw new Error(tr("Файл больше 300 МБ."));
+  warnMobile(file.size);
+  // An identical book needs no additional storage, even on a full device.
+  const possibleMatch = known.some(book => book.size === file.size);
+  if (!possibleMatch) await checkSpace(file.size);
+  const input = source(file);
+  const sha256 = await bookHash(input, (part, offset) => {
+    progress(.1 * (offset + part.length) / file.size);
+  });
+  const match = await findByContent(known, sha256, file.size);
   if (match) {
     const status = match.archivedAt ? "restored" : "duplicate";
     if (match.archivedAt) {
@@ -67,7 +63,8 @@ export async function importBook(file: File, known: BookMeta[], shelf: string, p
     }
     return { book: match, status } as const;
   }
-  const doc = await openBook(bytes, format);
+  if (possibleMatch) await checkSpace(file.size);
+  const doc = await openBook(input, format);
   try {
     const name = file.name.replace(extension, "").replace(/_+/g, " ").trim() || file.name;
     const meta = doc.title;

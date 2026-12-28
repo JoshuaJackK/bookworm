@@ -26,7 +26,8 @@ import { useOnline } from "../OfflineApp";
 import { remoteLibrary } from "@/lib/client/storage";
 import { createJournal } from "@/lib/client/journal";
 import { overlay, type Outbox } from "@/lib/client/outbox";
-import { downloadBackup, fingerprint, restore } from "@/lib/client/backup";
+import { bookHash } from "@/lib/client/bookSource";
+import { downloadBackup, restore } from "@/lib/client/backup";
 import { ensureFonts } from "@/lib/client/fonts";
 import { markQuote } from "@/lib/client/markLabels";
 import type { PageStore } from "@/lib/client/pageStore";
@@ -152,17 +153,19 @@ export default function Reader({ id }: { id: string }) {
       setHeld(Number.isInteger(savedPin) && savedPin > 0 && savedPin <= data.book.pageCount ? savedPin : null);
       setBook(data.book);
       seen.current = `${data.book.lastPage}|${data.book.lastDevice}`;
-      const [bytes, { PageStore }, { BookScene }] = await Promise.all([
+      const [input, { PageStore }, { BookScene }] = await Promise.all([
         readFile(data.book, (p) => !dead && setLoad(p * 0.9)),
         import("@/lib/client/pageStore"),
         import("@/lib/three/BookScene"),
         ensureFonts(),
         loadLinen(),
       ]);
-      digest.current = crypto.subtle ? await fingerprint(bytes) : "";
+      if (dead) return;
+      digest.current = crypto.subtle ? await bookHash(input) : "";
+      if (dead) return;
       if (data.book.sha256 && digest.current && data.book.sha256 !== digest.current)
         throw new Error(tr("Файл книги повреждён."));
-      const doc = await openBook(bytes);
+      const doc = await openBook(input);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
       await pages.init();
