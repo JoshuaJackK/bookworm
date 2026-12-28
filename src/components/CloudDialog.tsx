@@ -54,6 +54,7 @@ export default function CloudDialog({ onClose, input, setInput }: SyncDialogProp
   return <Modal title={tr("Синхронизация")} onClose={() => { if (!busy) onClose(); }}>
     <div className="space-y-4 text-sm leading-relaxed text-white/75">
       <p>{tr("Файлы и названия книг остаются на устройстве. Синхронизируются только SHA-256 файла, пометки, закладки и прогресс. На другом устройстве подключите тот же код и добавьте тот же файл. Имя файла может отличаться.")}</p>
+      <p>{tr("Коллекции, серии, жанры и теги хранятся на этом устройстве. Для переноса используйте «Копию библиотеки».")}</p>
       <p className="text-[#f3d99a]">{tr("Код и ссылка дают доступ к пометкам и прогрессу. Храните их в тайне. Восстановить утраченный код нельзя.")}</p>
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
         {code ? <>

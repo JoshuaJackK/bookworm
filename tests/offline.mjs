@@ -118,6 +118,8 @@ async function remoteTest() {
   const progress = { lastPage: 1, lastOpenedAt: null };
   const traffic = [];
   const annotations = [];
+  const legacy = { id: crypto.randomUUID(), size: bytes.length, chunkCount: 1, sha256: hash };
+  let removed = false;
   let revoked, replacement;
   const { page, button, offline, close } = await profile(async (req, res) => {
     if (!req.url.startsWith("/api/")) return handler(req, res);
@@ -139,6 +141,12 @@ async function remoteTest() {
       }
       if (key === revoked) return res.writeHead(410).end(JSON.stringify({error:"Код отозван. Подключитесь с новым кодом."}));
       return json({replaces: false});
+    }
+    if (req.url === "/api/books" && req.method === "GET") return json({ books: removed ? [] : [legacy] });
+    if (req.url === "/api/books/" + legacy.id + "/chunks/0") return res.end(bytes);
+    if (req.url === "/api/books/" + legacy.id) {
+      if (req.method === "DELETE") removed = true;
+      return json({ annotations: [] });
     }
     traffic.push({ path: req.url, method: req.method, body: body.toString() });
     if (req.method === "POST") return json({ok: true});
@@ -189,6 +197,22 @@ async function remoteTest() {
   }
   const original = await page.evaluate(() => localStorage.getItem("folio.key"));
   await button("Sync devices").click();
+  await page.getByText(/Collections, series, genres and tags stay on this device/).waitFor();
+  await page.getByText("Books from an earlier version").click();
+  await button("Transfer to this device").click();
+  const reminder = page.getByText(/Cloud copies are still stored/);
+  await reminder.waitFor();
+  assert.equal(removed, false);
+  page.once("dialog", dialog => dialog.dismiss());
+  await button("Remove verified files from the cloud").click();
+  await reminder.waitFor();
+  assert.equal(removed, false);
+  page.once("dialog", dialog => dialog.accept());
+  await button("Remove verified files from the cloud").click();
+  await page.getByText("Old files removed from the cloud.").waitFor();
+  assert.equal(removed, true);
+  assert.equal(await reminder.count(), 0);
+  console.log("Legacy transfer reminder, cancellation and explicit removal passed");
   await button("Change code and link").click();
   await button("Cancel").click();
   assert.equal(replacement, undefined);

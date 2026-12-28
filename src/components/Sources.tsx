@@ -118,6 +118,9 @@ export default function Sources({ sources, start }: { sources: ReturnType<typeof
   useEffect(() => () => pending.current?.abort(), []);
   const folder = sources.links.find(s => s.id === selected);
   const result = sources.results[selected];
+  const calibreHint = <p className="text-sm text-white/70">
+    {tr("Bookworm импортирует книги из Calibre и не вносит изменений в библиотеку Calibre.")}
+  </p>;
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -185,6 +188,7 @@ export default function Sources({ sources, start }: { sources: ReturnType<typeof
             {tr("Следующая страница")}</button>}
         </>}
         {folder && folder.kind !== "opds" && <>
+          {folder.kind === "calibre" && calibreHint}
           <button className="btn-ghost inline-flex items-center gap-2" disabled={result?.busy}
             onClick={() => sources.scan(folder, true)}><RefreshCw size={15} className={result?.busy ? "animate-spin" : ""} />
             {tr("Проверить")}</button>
@@ -221,6 +225,7 @@ export default function Sources({ sources, start }: { sources: ReturnType<typeof
             <button className="btn-ghost inline-flex items-center gap-2" onClick={() => linkFolder("calibre")}>
               <LibraryBig size={17} />{tr("Папка Calibre")}</button>
           </div>
+          {!calibre && calibreHint}
           <p className="text-white/65">{tr("Пока библиотека открыта, проверяем папки каждую минуту. Вы сами выбираете, что добавить.")}</p>
         </> : <p className="text-white/65">{tr("Браузер не поддерживает связывание папок. Для разового импорта перетащите папку на полку.")}</p>}
         <form className="space-y-3 border-t border-white/10 pt-3" onSubmit={e => { e.preventDefault(); open(address, [], true); }}>
@@ -230,6 +235,7 @@ export default function Sources({ sources, start }: { sources: ReturnType<typeof
                 onChange={() => setCalibre(value)} />{value ? tr("Сервер Calibre") : tr("Каталог OPDS")}
             </label>)}
           </div>
+          {calibre && calibreHint}
           <input type="url" required className="field" aria-label={tr("Адрес каталога")} value={address}
             placeholder={calibre ? "http://localhost:8080" : "https://example.org/opds"} onChange={e => setAddress(e.target.value)} />
           <button className="btn-gold w-full">{tr("Подключить")}</button>

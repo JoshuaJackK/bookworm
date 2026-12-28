@@ -37,19 +37,33 @@ export function catalogUrl(input: string, calibre: boolean) {
 async function request(href: string, book: boolean, signal?: AbortSignal) {
   const limit = book ? MAX_FILE_SIZE : 8 * 1024 * 1024;
   const timeout = AbortSignal.timeout(book ? 120000 : 30000);
+  function networkError(error: unknown): never {
+    if (signal?.aborted) throw error;
+    if (timeout.aborted) throw new Error(tr("Сервер не ответил вовремя. Повторите попытку позже."));
+    // Browsers hide the precise cause of a blocked cross-origin request.
+    const url = new URL(href);
+    const local = /^(?:localhost|.*\.localhost|127\.[\d.]+|\[::1\])$/.test(url.hostname);
+    if (location.protocol === "https:" && url.protocol === "http:" && !local)
+      throw new Error(tr("Браузер мог заблокировать HTTP-запрос со страницы HTTPS. Используйте адрес HTTPS или запустите Bookworm на localhost."));
+    throw new Error(tr("Не удалось связаться с сервером. Проверьте адрес, подключение к сети и разрешения CORS для каталога и файлов книг."));
+  }
   const response = await fetch(href, {
     credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: book ? {} : { Accept: "application/atom+xml, application/opds+json, application/json, application/xml" },
-  }).catch(() => { throw new Error(tr("Нет доступа к каталогу. Проверьте адрес, сеть, HTTPS и разрешения CORS.")); });
-  if (!response.ok || !response.body) throw new Error("HTTP " + response.status);
+  }).catch(networkError);
+  if (response.status === 401) throw new Error(tr("Сервер требует авторизации (HTTP 401). Bookworm поддерживает только каталоги и файлы без входа в аккаунт."));
+  if (response.status === 403) throw new Error(tr("Сервер запретил доступ (HTTP 403). Проверьте, доступны ли каталог и файлы без авторизации."));
+  if (response.status === 404) throw new Error(tr("Адрес не найден (HTTP 404). Проверьте ссылку на каталог или книгу."));
+  if (!response.ok) throw new Error(tr("Ошибка сервера ({0})", response.status));
+  if (!response.body) throw new Error(tr("Сервер вернул пустой ответ."));
   const type = response.headers.get("content-type") ?? "";
   if (/^text\/html/i.test(type)) throw new Error(tr("Вместо каталога или книги получена веб-страница."));
   const chunks: BlobPart[] = [];
   const reader = response.body.getReader();
   let size = 0;
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch(networkError);
     if (done) break;
     if ((size += value.length) > limit) {
       await reader.cancel();

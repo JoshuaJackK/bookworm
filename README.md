@@ -72,18 +72,30 @@ An unreadable file leaves the rest of the queue running. **Stop queue** finishes
 
 Open **Sources** (Источники) in the library toolbar. On small screens, tap the tag icon and choose **Sources**. Choose a source below, select the books you want and press **Add**. Bookworm checks for duplicates in the [import queue](#import-several-books).
 
-| Source | How to connect |
+| Source | How to import books |
 | --- | --- |
 | **Folder** | Select a directory to check it and its subfolders for new and changed files. |
-| **Calibre folder** | Select the root of your Calibre library. Bookworm reads titles, authors, series and tags from `metadata.opf`. It never writes to Calibre. |
-| **Calibre server** | Enter the server address, such as `http://localhost:8080`, and choose **Connect**. Bookworm adds `/opds` to the address. |
+| **Calibre folder** | Select the root of your Calibre library. Bookworm imports titles, authors, series and tags from `metadata.opf`. **Read-only.** Bookworm never writes to Calibre. Later edits in Calibre do not update the title, tags or cover of an imported copy. |
+| **Calibre server** | Enter the server address, such as `http://localhost:8080`, and choose **Connect**. Bookworm adds `/opds` to the address. This is a one-way import. Open the catalog again to browse changes. |
 | **OPDS catalog** | Enter an OPDS 1.x (Atom) or 2.0 (JSON) feed URL and choose **Connect**. Browse sections and pages to find books. |
+
+> **Network catalog limitations**
+>
+> | Requirement | What to check |
+> | --- | --- |
+> | Cross-origin access | When the server has a different origin, both the feed and book downloads need [CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) headers that allow the Bookworm origin. Check `Access-Control-Allow-Origin` on your Calibre server or proxy. |
+> | Access without signing in | Bookworm sends no credentials. A catalog or download that requires a password may return HTTP 401 or 403. |
+> | HTTPS | An HTTPS page such as GitHub Pages can block an HTTP catalog or download as [mixed content](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content). Use HTTPS for both, or run Bookworm locally on `http://localhost`. Browsers generally allow loopback addresses. |
+>
+> To diagnose a failure, open the browser console on the Bookworm page. Replace `YOUR_URL` in `fetch('YOUR_URL', { credentials: 'omit' }).then(r => console.log(r.status))` with the feed URL. Check the console for CORS or mixed content warnings. If the feed works but a book fails, check its direct download URL too.
 
 **Linked folders** require a browser with a directory picker on HTTPS or localhost. Bookworm checks folders when the library opens, when you return to the tab and every minute while the library is visible. A badge shows how many files are waiting for review. Choose **Check now** to rescan or grant access again. Disconnecting a source keeps imported copies in your library.
 
+Scans look for new paths or changes to a book file’s size or modification time. Editing only a separate `metadata.opf` does not trigger a new import. If you select a changed book for import, Bookworm checks its contents. Changed bytes create a separate book with its own progress and annotations. Keep the original file for sync.
+
 When a Calibre book folder contains `metadata.opf` and multiple formats, Bookworm prefers EPUB, then FB2, PDF, CBZ and TXT. Choose **Folder** to see every supported file instead.
 
-**Network catalogs** must let the browser access both feeds and downloads without signing in. Cross-origin servers must allow CORS. An HTTPS page may block HTTP sources. Bookworm downloads the first supported direct link for each selected book.
+For each book selected from a network catalog, Bookworm downloads the first supported direct link.
 
 ### Organize your books
 
@@ -188,6 +200,16 @@ After jumping from a search result, contents entry or internal PDF link, use **B
 
 ## Back up and restore reading progress
 
+> | | [`.bookworm` archive](#full-library-backup) | [JSON export](#portable-backups) |
+> | --- | --- | --- |
+> | Book files | Included | Keep the original file separately |
+> | Encryption | AES-256-GCM with a password | **Unencrypted.** Store privately. |
+> | Password recovery | **None** | No password |
+> | Scope | All shelves in the current profile on this device | One book’s progress and annotations |
+> | Multiple devices | Back up each device with unique files or local details | Export each book on each device with unique changes |
+>
+> Keep the archive and its password separately. If you lose the password, Bookworm cannot recover the archive.
+
 Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and locally archived books.
 
 ### Note history and conflicts
@@ -238,6 +260,8 @@ Pending changes are recorded in this browser's IndexedDB, separately for each bo
 
 To put a bookmark back on page 42, Bookworm only needs to identify the file and remember the page. Your browser computes a SHA-256 fingerprint when you add the book. Two devices can match their copies without uploading the book.
 
+> **Keep the original file.** If Calibre or an EPUB editor rewrites even one byte of internal metadata, the SHA-256 fingerprint changes. Bookworm treats the edited file as a separate book. Notes, highlights, bookmarks and reading progress do not transfer automatically. Import the same unmodified file on every device. Renaming it is fine.
+
 - **Privacy.** A private manuscript, textbook or annotated PDF stays under your control. The sync service never needs a copy of its pages, cover or filename.
 - **Offline access.** Once the app is ready for offline use, you can read an imported book even when the sync service is unreachable.
 - **Less data to transfer and store.** Adding a large scan sends only a small reading record when sync is enabled. Bookworm avoids hosting and redistributing readers’ files.
@@ -246,7 +270,9 @@ To put a bookmark back on page 42, Bookworm only needs to identify the file and 
 
 ## Sync across devices
 
-Sync uses the SHA-256 fingerprint, reading position and timestamp, and annotations (including bookmarks, drawings and note history). Titles, authors, filenames, covers, shelves, settings, device names and automatically extracted excerpts stay local. Someone with a copy of a file can match its fingerprint. Anything you type or paste into a synced note travels with that note.
+Sync uses the SHA-256 fingerprint, reading position and timestamp, and annotations (including bookmarks, drawings and note history). Someone with a copy of a file can match its fingerprint. Anything you type or paste into a synced note travels with that note.
+
+Bookworm does not sync titles, authors, filenames, covers, shelves, collections, series, genres, tags, settings, device names or automatically extracted excerpts. To transfer your books and organization to a new device, restore a [full library backup](#full-library-backup) before adding the same files there. Existing matches keep their local book details.
 
 1. On GitHub Pages, open **Sync devices** and create a library. To include existing books, check **Link books in this browser**. It copies files into the linked profile on this device and syncs reading data. On the server edition, open **Sync devices** to see your code.
 2. Enter the same private code on the other device. Keep the code safe. It grants access to reading data and cannot be recovered.
@@ -266,7 +292,13 @@ On GitHub Pages, the browser transfers any legacy cloud files to this device fir
 
 ### Move files from an older installation
 
-After updating the server or Firestore rules, open **Sync devices → Books from an earlier version → Transfer to this device**. The reader verifies each local copy by SHA-256 and links the old reading data. Save an independent backup. Choose **Remove verified files from the cloud** and confirm to delete the old remote files. Other devices must then supply the originals locally. Updates do not automatically delete pre-existing remote data or backups.
+> **Old cloud copies are not deleted automatically.** Transferring books leaves their files in Firestore or on your server until you explicitly remove them. On GitHub Pages, complete cleanup before changing the sync code while you still have access to the old library.
+
+After updating the server or Firestore rules, open **Sync devices → Books from an earlier version**.
+
+1. **Transfer.** Choose **Transfer to this device**. Bookworm downloads the files, verifies each copy by SHA-256 and links the existing reading data.
+2. **Back up.** Save a [full library backup](#full-library-backup) and verify the archive before removing anything.
+3. **Remove.** Return to **Books from an earlier version**. If you closed the dialog, choose **Transfer to this device** again to verify the local copies. Choose **Remove verified files from the cloud** and confirm. Other devices will need the original files locally.
 
 ## Where your books live
 
@@ -318,6 +350,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
+| `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |
 | `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |
 | `node tests/history.mjs` | Check history and recovery in Chrome after building Pages. Use `firebase emulators:exec --only firestore --project demo-bookworm "node tests/history.mjs"` to include two isolated browsers with local Firestore. |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |

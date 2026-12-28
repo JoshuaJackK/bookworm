@@ -34,7 +34,10 @@ export default function LegacyFiles() {
     <p className="my-2">{tr("Скачайте ранее загруженные файлы на это устройство. После проверки вы сможете удалить их из облака.")}</p>
     <button className="btn-ghost" disabled={busy} onClick={() => run(false)}>{tr("Перенести на устройство")}</button>
     <p className="mt-2 text-[#ebd4a1]" role="status">{status}</p>
-    {!!verified.length && <button className="mt-2 cursor-pointer text-red-200 underline" disabled={busy}
-      onClick={() => run(true)}>{tr("Удалить проверенные файлы из облака")}</button>}
+    {!!verified.length && <>
+      <p className="mt-2">{tr("Копии всё ещё в облаке. Сохраните резервную копию библиотеки, затем нажмите «Удалить проверенные файлы из облака».")}</p>
+      <button className="mt-2 cursor-pointer text-red-200 underline" disabled={busy}
+        onClick={() => run(true)}>{tr("Удалить проверенные файлы из облака")}</button>
+    </>}
   </details>;
 }

@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
 const page = await browser.newPage({ viewport: { width: 1100, height: 750 }, reducedMotion: "reduce" });
-const base = "http://localhost/bookworm/";
+const base = "https://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 const errors = [];
@@ -28,6 +28,8 @@ const fixture = {
 };
 await page.route("**/*", async route => {
   const url = new URL(route.request().url());
+  const denied = url.pathname.match(/^\/(401|403|404)(?:\/opds)?$/);
+  if (denied) return route.fulfill({ status: Number(denied[1]), body: "" });
   if (Object.hasOwn(fixture, url.pathname)) return route.fulfill({ body: fixture[url.pathname], contentType: "text/plain" });
   if (!url.href.startsWith(base)) return route.abort();
   const path = url.pathname.slice("/bookworm/".length) || "index.html";
@@ -47,9 +49,27 @@ await page.addInitScript(() => {
 try {
   await page.goto(base);
   await button("Add sample book").waitFor();
+  await click("Sync devices");
+  await page.getByText(/Collections, series, genres and tags stay on this device/).waitFor();
+  await page.keyboard.press("Escape");
   await click("Sources");
+  const readOnly = page.getByText("Bookworm imports from Calibre but does not write back.");
+  await readOnly.waitFor();
+  const address = page.getByLabel("Catalog URL");
+  async function expectFailure(url, message) {
+    await address.fill(url);
+    await click("Connect");
+    await page.getByRole("alert").filter({ hasText: message }).waitFor();
+    assert.equal(await button("Disconnect source").count(), 0);
+  }
+  await expectFailure("https://localhost/403", /HTTP 403/);
+  await expectFailure("https://localhost/404", /HTTP 404/);
+  await expectFailure("https://catalog.invalid/feed", /CORS/);
+  await expectFailure("http://catalog.invalid/feed", /HTTP request from an HTTPS page/);
   await page.getByLabel("Calibre server").check();
-  await page.getByLabel("Catalog URL").fill("http://localhost/calibre/");
+  await readOnly.waitFor();
+  await expectFailure("https://localhost/401", /requires authentication .*HTTP 401/);
+  await address.fill("https://localhost/calibre/");
   await click("Connect");
   await click("Stories");
   await page.getByText("Cloud.txt").waitFor();
@@ -74,6 +94,7 @@ try {
   await click("Sources");
   await click("Calibre folder");
   await page.getByText("Author/a.txt").click();
+  await readOnly.waitFor();
   await click("Add · 1");
   await page.getByRole("heading", { name: "River" }).waitFor();
   await page.reload();
@@ -114,7 +135,7 @@ try {
   }
   await click("Search");
   await click("Sources");
-  await page.getByLabel("Catalog URL").fill("http://localhost/cloud");
+  await page.getByLabel("Catalog URL").fill("https://localhost/cloud");
   await click("Connect");
   await page.getByRole("alert").waitFor();
   assert.equal(await button("Disconnect source").count(), 2);

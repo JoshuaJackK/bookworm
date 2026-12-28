@@ -52,6 +52,9 @@ export default function SyncDialog({ input, setInput, onClose }: SyncDialogProps
       <p className="text-sm leading-relaxed text-white/65">
         {tr("Файлы и названия книг остаются на устройстве. Синхронизируются только SHA-256 файла, пометки, закладки и прогресс. На другом устройстве подключите тот же код и добавьте тот же файл. Имя файла может отличаться.")}
       </p>
+      <p className="mt-2 text-sm leading-relaxed text-white/65">
+        {tr("Коллекции, серии, жанры и теги хранятся на этом устройстве. Для переноса используйте «Копию библиотеки».")}
+      </p>
       <div className="my-4 select-all rounded-2xl border border-[#c4a362]/40 bg-black/40 py-4 text-center font-mono text-lg tracking-widest text-[#f3d99a]">
         {formatKey(key)}
       </div>
