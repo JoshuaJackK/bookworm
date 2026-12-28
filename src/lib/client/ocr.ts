@@ -52,3 +52,67 @@ export function scanConcurrency() {
   if (cores < 4 || (memory && memory <= 4)) return 1;
   return cores >= 8 && memory && memory >= 8 ? 3 : 2;
 }
+
+type ScanState = {
+  status: "idle" | "running" | "done" | "failed";
+  completed: number;
+  total: number;
+  found: number;
+};
+type Listener = (page?: number) => void;
+
+// One job per open book. Panels can subscribe and unsubscribe independently.
+export class BookScan {
+  private state: ScanState = { status: "idle", completed: 0, total: 0, found: 0 };
+  private active?: AbortController;
+  private listeners = new Set<Listener>();
+
+  snapshot = () => this.state;
+  subscribe = (listener: Listener) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private publish(state: ScanState, page?: number) {
+    this.state = state;
+    this.listeners.forEach(listener => listener(page));
+  }
+
+  stop() {
+    if (!this.active) return;
+    this.active.abort();
+    this.active = undefined;
+    this.publish({ ...this.state, status: "idle" });
+  }
+
+  async run(store: import("./pageStore").PageStore, pages?: number[]) {
+    if (this.active) return;
+    const job = new AbortController();
+    this.active = job;
+    const total = pages?.length ?? store.count;
+    const readers = Array.from({ length: Math.min(total, scanConcurrency()) }, () => new ScanReader());
+    job.signal.addEventListener("abort", () => readers.forEach(reader => reader.close()), { once: true });
+    let next = 0, completed = 0, found = 0;
+    this.publish({ status: "running", completed, total, found });
+    try {
+      await Promise.all(readers.map(async reader => {
+        while (!job.signal.aborted && next < total) {
+          const index = next++;
+          const page = pages ? pages[index] : index + 1;
+          const words = await store.recognize(page, reader, job.signal);
+          if (job.signal.aborted) return;
+          if (words.length) found++;
+          this.publish({ status: "running", completed: ++completed, total, found }, page);
+        }
+      }));
+      if (!job.signal.aborted) this.publish({ ...this.state, status: "done" });
+    } catch {
+      if (!job.signal.aborted) this.publish({ ...this.state, status: "failed" });
+    } finally {
+      if (this.active === job) {
+        job.abort();
+        this.active = undefined;
+      }
+    }
+  }
+}

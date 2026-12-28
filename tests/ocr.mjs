@@ -15,12 +15,17 @@ async function check(name, buffer, count = 1) {
   page.setDefaultTimeout(90000);
   const errors = [];
   let workers = 0;
+  // Hold worker startup until after a page turn, even on fast machines.
+  const gate = Promise.withResolvers();
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", async route => {
     const url = route.request().url().split("?")[0];
     if (!url.startsWith(base)) return route.abort();
     const path = url.slice(base.length) + (url.endsWith("/") ? "index.html" : "");
-    if (path === "ocr/worker.min.js") workers++;
+    if (path === "ocr/worker.min.js") {
+      workers++;
+      if (count > 1) await gate.promise;
+    }
     const body = await readFile("site/out/" + path).catch(() => null);
     if (!body) return route.fulfill({ status: 404 });
     return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
@@ -35,6 +40,23 @@ async function check(name, buffer, count = 1) {
   await search.fill("библиотека");
   await page.getByText("Совпадений нет.").waitFor();
   await page.getByText("Вся книга", { exact: true }).click();
+  if (count > 1) {
+    const badge = page.getByLabel("Поиск", { exact: true }).locator("span");
+    await page.getByText("Свернуть и читать").click();
+    await badge.waitFor();
+    await page.getByLabel("Вперёд", { exact: true }).click();
+    await page.getByText("2–3", { exact: true }).waitFor();
+    await page.getByLabel("Поиск", { exact: true }).click();
+    await page.getByText("Остановить", { exact: true }).waitFor();
+    await page.locator("aside").getByLabel("Закрыть", { exact: true }).click();
+    gate.resolve();
+    await badge.waitFor({ state: "hidden" });
+    await page.getByText("2–3", { exact: true }).waitFor();
+    await page.getByLabel("Назад", { exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('input[type=range][max="3"]')?.value === "1");
+    await page.getByLabel("Поиск", { exact: true }).click();
+    await search.fill("библиотека");
+  }
   await page.getByText("Страниц с текстом:", { exact: false }).waitFor();
   await page.getByText(`Сохранено на устройстве: ${count} стр.`).waitFor();
   const matches = page.locator("aside mark").filter({ hasText: /библиотека/i });

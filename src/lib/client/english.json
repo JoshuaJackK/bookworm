@@ -253,6 +253,8 @@
   "Страниц с текстом: {0} из {1}": "Pages with text: {0} of {1}",
   "Текст не распознан.": "No text recognized.",
   "Ошибка распознавания. Повторите попытку.": "Recognition failed. Try again.",
+  "Свернуть и читать": "Minimize and read",
+  "Проверьте распознавание": "Check scan status",
   "Распознать сканы": "Recognize scans",
   "Русский и английский · Сохранено на устройстве: {0} стр.": "Russian and English · Pages saved on this device: {0}",
   "Не все страницы сохранены. Проверьте свободное место и повторите попытку.": "Some pages could not be saved. Check your available storage and try again.",

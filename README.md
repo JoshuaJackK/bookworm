@@ -142,7 +142,9 @@ Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The
 
 ## Reading scans
 
-In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Keep the panel open while it works. Each completed page is saved locally. After stopping or closing the book, reopen it in the same browser to search or copy saved text immediately. Choose **Entire book** again to process any remaining scans.
+In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Select **Minimize and read** or close Search to continue reading while recognition runs. The percentage on the Search button shows progress. Reopen Search to stop the batch or check results as pages finish.
+
+Closing the book stops recognition. Each completed page is saved locally. After stopping or closing the book, reopen it in the same browser to search or copy saved text immediately. Choose **Entire book** again to process any remaining scans.
 
 Use the highlighter or underline tool on the original page. For copying, open **Scanned text** in Search and drag over the words on the scan. **Copy** copies the selection or the full page if nothing is selected. Check the result against the image, especially for low contrast, handwriting and columns.
 
@@ -355,7 +357,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
-| `node tests/ocr.mjs` | After building Pages, check bilingual search, saved pages after reload and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
+| `node tests/ocr.mjs` | After building Pages, check background recognition during page turns, bilingual search, saved pages after reload and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |
 | `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |

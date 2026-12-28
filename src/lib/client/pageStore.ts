@@ -1,5 +1,6 @@
 "use client";
 
+import { BookScan } from "./ocr";
 import { openScanCache } from "./api";
 import { decodeScan, type ScanCache } from "./scanCache";
 import { translate as tr } from "@/lib/client/i18n";
@@ -26,6 +27,7 @@ interface Entry {
 }
 
 export class PageStore {
+  readonly scans = new BookScan();
   private recognized = new Set<number>();
   private cache?: ScanCache;
   private unsaved = new Set<number>();
@@ -729,6 +731,7 @@ export class PageStore {
 
   dispose() {
     this.disposed = true;
+    this.scans.stop();
     this.entries.forEach((e) => e.texture.dispose());
     this.entries.clear();
     this.thumbnails.clear();
