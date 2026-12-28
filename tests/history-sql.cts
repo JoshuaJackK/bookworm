@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { POST } from "../src/app/api/books/route";
+import { GET as read, PATCH, DELETE } from "../src/app/api/books/[id]/route";
+import { GET as legacyList, POST } from "../src/app/api/books/route";
 import { GET, PUT } from "../src/app/api/books/[id]/annotations/route";
 import { revise, versionOf } from "../src/lib/client/conflicts";
 import type { Annotation } from "../src/lib/types";
@@ -18,9 +19,15 @@ async function check() {
     Object.assign(globalThis, { folioLocalDb: Promise.resolve(db) });
     const headers = { "x-library-key": "Q".repeat(16) };
     const url = "http://localhost/api/books";
+    const rejected = await POST(new Request(url, { method: "POST", headers,
+      body: JSON.stringify({ sha256: "a".repeat(64), title: "Private", size: 12, pageCount: 4 }) }));
+    assert.equal(rejected.status, 400);
+    const book = { id: "a".repeat(64) };
     const response = await POST(new Request(url, { method: "POST", headers,
-      body: JSON.stringify({ title: "Test", size: 12, pageCount: 4 }) }));
-    const { book } = await response.json();
+      body: JSON.stringify({ sha256: book.id }) }));
+    assert.equal(response.status, 200);
+    assert.deepEqual((await client.query("select title, size, chunk_count from books")).rows, [{title:"", size:0, chunk_count:0}]);
+    assert.equal((await client.query("select * from book_chunks")).rows.length, 0);
     const ctx = { params: Promise.resolve({ id: book.id }) };
     const original: Annotation = { id: crypto.randomUUID(), color: "#112233", type: "note", page: 1,
       data: { text: "original", x: .2, y: .3 }, createdAt: new Date().toISOString() };
@@ -44,7 +51,23 @@ async function check() {
     assert.equal((await GET(new Request(endpoint, { headers: { "x-library-key": "Y".repeat(16) } }), ctx)).status, 404);
     assert.equal(await save(revise(tombstone, original), tombstone, true), "write");
     assert.equal(await save(revise(tombstone, original), tombstone, true), "rejected");
-    console.log("SQL API history, library isolation, stale delete, draft and restore OK");
+    const patch = (body: unknown) => PATCH(new Request(url, {method:"PATCH", headers, body:JSON.stringify(body)}), ctx);
+    assert.equal((await patch({title:"leak"})).status,400);
+    assert.equal((await patch({lastPage:3,lastOpenedAt:original.createdAt})).status,200);
+    const state = await (await read(new Request(url,{headers}),ctx)).json();
+    assert.deepEqual(Object.keys(state).sort(), ["annotations","progress"]);
+    assert.deepEqual(state.progress,{lastPage:3,lastOpenedAt:original.createdAt});
+    assert.equal((await legacyList(new Request(url,{headers}))).status,200);
+    const old = crypto.randomUUID();
+    await client.query("insert into books (id,owner,title,size,chunk_count,page_count,color,ready) select $1,owner,'Old',1,1,4,'#000000',1 from books limit 1",[old]);
+    await client.query("insert into book_chunks values ($1,0,$2)",[old,Buffer.from("a")]);
+    const cleanup = await DELETE(new Request(url, {method:"DELETE",headers,body:JSON.stringify({sha256:book.id})}),
+      { params: Promise.resolve({id:old}) });
+    assert.equal(cleanup.status,200);
+    assert.equal((await client.query("select * from book_chunks")).rows.length,0);
+    assert.deepEqual((await legacyList(new Request(url,{headers}))).status,200);
+    assert.deepEqual(await (await read(new Request(url,{headers}),ctx)).json(),state);
+    console.log("SQL API hash-only writes, legacy cleanup, history, isolation and conflicts OK");
   } finally { await client.close(); }
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });

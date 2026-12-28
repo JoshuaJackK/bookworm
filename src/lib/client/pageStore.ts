@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { Annotation } from "@/lib/types";
 import type { Rect, Word } from "./pdf";
 import { alignInk } from "./inkBounds";
+import { markBounds } from "./markLabels";
 import { PAPERS, Settings } from "./settings";
 import { scanCanvas, type ScanOptions } from "./scans";
 import { pageMask, regionAt } from "./smartZoom";
@@ -424,9 +425,39 @@ export class PageStore {
     ctx.restore();
   }
 
-  private drawAnnotations(ctx: CanvasRenderingContext2D, n: number, dark: boolean, preview = false) {
+  private previewSource?: { page: number; image: Promise<HTMLCanvasElement> };
+
+  async markPreview(mark: Annotation, target: HTMLCanvasElement) {
+    const bounds = markBounds(mark);
+    if (!bounds) return;
     const { W, H } = this;
-    const list = this.annotations.filter((a) => a.page === n);
+    const [x, y, w, h] = bounds;
+    const width = Math.min(W, Math.max(.24, w + .08) * W);
+    const height = Math.min(H, Math.max(.05 * H, h * H + .05 * W));
+    const left = Math.max(0, Math.min(W - width, (x + w / 2) * W - width / 2));
+    // Keep the line above a hand-drawn underline within the crop.
+    const underline = mark.type !== "highlight" && h < .018 && w > .05;
+    const top = Math.max(0, Math.min(H - height, (y + h / 2) * H - height * (underline ? .74 : .5)));
+    let raw = this.entries.get(mark.page)?.raw;
+    if (!raw) {
+      if (this.previewSource?.page !== mark.page)
+        this.previewSource = { page: mark.page, image: this.renderRaw(mark.page, W, H) };
+      raw = await this.previewSource.image;
+    }
+    if (this.disposed || !target.isConnected) return;
+    const scale = Math.min(2, 520 / width, 260 / height);
+    target.width = Math.round(width * scale);
+    target.height = Math.round(height * scale);
+    const ctx = target.getContext("2d")!;
+    ctx.scale(scale, scale);
+    ctx.translate(-left, -top);
+    ctx.drawImage(raw, 0, 0);
+    this.drawAnnotations(ctx, mark.page, false, true, [mark]);
+  }
+
+  private drawAnnotations(ctx: CanvasRenderingContext2D, n: number, dark: boolean, preview = false,
+    list = this.annotations.filter(a => a.page === n)) {
+    const { W, H } = this;
     if (!preview && this.draft?.page === n) list.push(this.draft);
     let note = 0;
     for (const a of list) {

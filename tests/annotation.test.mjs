@@ -2,6 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { wordAt, paragraphs, quoteForRange, rectsForRange, selectionData } from "../src/lib/client/pdf.ts";
 import { inkAt, inkDistance, alignInk, strokeData } from "../src/lib/client/inkBounds.ts";
+import { markBounds, markQuote } from "../src/lib/client/markLabels.ts";
+
+test("show the marked title for old strokes without including the neighbouring lines", () => {
+  const page = [
+    { t: "Заголовок", x: .1, y: .175, w: .2, h: .02, line: 0 },
+    { t: "Задача", x: .1, y: .2, w: .09, h: .02, line: 1 },
+    { t: "№", x: .2, y: .2, w: .02, h: .02, line: 1 },
+    { t: "7", x: .23, y: .2, w: .01, h: .02, line: 1 },
+    { t: "Ответ", x: .25, y: .2, w: .08, h: .02, line: 1 },
+    { t: "Условие", x: .1, y: .224, w: .18, h: .02, line: 2 },
+  ];
+  for (const mark of [
+    {type: "highlight", data: {points: [[.24,.21],[.08,.212]]}},
+    {type: "highlight", data: {rects: [[.1,.2,.14,.02]]}},
+    {type: "highlight", data: {wordRange: [1,3]}},
+    {type: "underline", data: strokeData("underline", [[.1,.225],[.24,.225]], .004)},
+    {type: "pencil", data: {points: [[.1,.222],[.24,.223]]}},
+  ]) assert.equal(markQuote(mark, page), "Задача № 7");
+  const drawing = {type: "pen", data: {points: [[.25,.25],[.125,.125]]}};
+  assert.equal(markQuote(drawing, page), "");
+  assert.deepEqual(markBounds(drawing), [.125,.125,.125,.125]);
+  assert.equal(markQuote({type: "highlight", data: {quote: "Сохранено", wordRange: [1,3]}}, page), "Сохранено");
+});
 
 const words = [
   { t: "я", x: 0.15, y: 0.2, w: 0.015, h: 0.02, line: 0 },

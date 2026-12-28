@@ -2,7 +2,8 @@ import { type Annotation, type BookMeta, MAX_FILE_SIZE } from "../types";
 import { archiveWriter, archiveReader } from "./archiveFile";
 import { canonical, fingerprint, portable, valid } from "./backup";
 import { annotationHistory, cloudCode, downloadBook, getBook, importVersion, isStatic, libraryKey,
-  listBooks, loadSettings, saveAnnotation, storeSettings, uploadBook } from "./api";
+  listBooks, saveAnnotation, uploadBook } from "./api";
+import { remoteLibrary } from "./storage";
 import { createJournal } from "./journal";
 import { findByContent } from "./matching";
 import { DEFAULT_SETTINGS, localSettings, sanitize, saveLocalSettings, type Settings } from "./settings";
@@ -60,7 +61,7 @@ export async function exportLibrary(password: string, progress: Progress) {
   const books = await listBooks();
   if (!books.length) throw new Error(tr("Библиотека пуста"));
   const writer = await archiveWriter(password);
-  const settings = preferences(await loadSettings() ?? localSettings());
+  const settings = preferences(localSettings());
   await writer.json({ count: books.length, settings, lamp: localStorage.getItem("bookworm.shelf.lamp") !== "off" });
   for (const [i, item] of books.entries()) {
     if (identity() !== owner) throw new Error("Library changed");
@@ -127,7 +128,7 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
     for (let i = 0; i < count; i++) {
       if (identity() !== owner) throw new Error("Library changed");
       const { book, marks, history, preferences: overrides, position }: Entry = await source.json();
-      const { title, author, pageCount, color, shelf, lastPage, lastDevice, lastOpenedAt, createdAt, sha256 } = book;
+      const { title, author, pageCount, color, shelf, lastPage, lastOpenedAt, createdAt, sha256 } = book;
       report(i, count, title);
       const bytes = await source.read();
       let dest = await findByContent(books, sha256!, book.size);
@@ -137,9 +138,10 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
         existing = (await getBook(dest.id)).annotations;
         merged++;
       } else {
-        const meta = { title, author, pageCount, color, shelf: shelf ?? "", sha256, lastPage, lastDevice,
-          lastOpenedAt, createdAt, ...(isStatic && book.archivedAt ? { archivedAt: book.archivedAt } : {}) };
+        const meta = { title, author, pageCount, color, shelf: shelf ?? "", sha256, lastPage, lastDevice: "",
+          lastOpenedAt, createdAt, ...(book.archivedAt ? { archivedAt: book.archivedAt } : {}) };
         dest = await uploadBook(new Blob([bytes]), meta, p => report(i + p * .7, count, title));
+        if (remoteLibrary()) existing = (await getBook(dest.id)).annotations;
         books.push(dest);
         added++;
         if (includeSettings) {
@@ -163,7 +165,6 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
     }
     source.finish();
     if (includeSettings) {
-      await storeSettings(defaults);
       saveLocalSettings(defaults);
       localStorage.setItem("bookworm.shelf.lamp", lamp ? "on" : "off");
     }

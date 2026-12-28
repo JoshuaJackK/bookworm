@@ -1,64 +1,61 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { annotations, bookChunks, books } from "@/db/schema";
-import { fail, findBook, ownerFrom, publicBook } from "@/lib/server/owner";
+import { fail, findBook, isUuid, ownerFrom } from "@/lib/server/owner";
+import { isHash, syncMark } from "@/lib/client/reading";
+import type { Annotation } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
 type Ctx = { params: Promise<{ id: string }> };
 
 async function load(req: Request, ctx: Ctx) {
   const owner = ownerFrom(req);
-  if (!owner) return null;
-  return findBook(owner, (await ctx.params).id);
+  const { id } = await ctx.params;
+  return owner && (isHash(id) || (req.method === "GET" && isUuid(id))) ? findBook(owner, id) : null;
 }
 
 export async function GET(req: Request, ctx: Ctx) {
   const book = await load(req, ctx);
-  if (!book || !book.ready) return fail(404, "Книга не найдена");
+  if (!book) return fail(404, "Книга не найдена");
   const db = await getDb();
-  const notes = await db
-    .select()
-    .from(annotations)
-    .where(eq(annotations.bookId, book.id))
+  const notes = await db.select().from(annotations).where(eq(annotations.bookId, book.id))
     .orderBy(asc(annotations.page), asc(annotations.createdAt));
-  return Response.json({ book: publicBook(book), annotations: notes });
+  return Response.json({
+    progress: { lastPage: book.lastPage, lastOpenedAt: book.lastOpenedAt },
+    annotations: notes.map(row => syncMark(JSON.parse(JSON.stringify(row)) as Annotation)),
+  });
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
   const book = await load(req, ctx);
   if (!book) return fail(404, "Книга не найдена");
-  const body = await req.json().catch(() => ({}));
-  const patch: Partial<typeof books.$inferInsert> = {};
-
-  if (typeof body.title === "string" && body.title.trim()) patch.title = body.title.trim().slice(0, 240);
-  if (typeof body.author === "string") patch.author = body.author.trim().slice(0, 120);
-  if (typeof body.shelf === "string") patch.shelf = body.shelf.trim().slice(0, 60);
-  if (/^#[0-9a-f]{6}$/i.test(body.color)) patch.color = body.color;
-  if (body.lastOpenedAt) patch.lastOpenedAt = new Date();
-  if (Number.isInteger(body.lastPage)) {
-    patch.lastPage = Math.min(Math.max(body.lastPage, 1), book.pageCount);
-    patch.lastDevice = String(body.lastDevice ?? "").slice(0, 60);
-    patch.lastOpenedAt = new Date();
-  }
+  const body = await req.json().catch(() => null);
+  if (!Number.isInteger(body?.lastPage) || body.lastPage < 1 || body.lastPage > 2147483647 ||
+      typeof body.lastOpenedAt !== "string" || !Number.isFinite(Date.parse(body.lastOpenedAt)) ||
+      Object.keys(body).some(k => !["lastPage", "lastOpenedAt"].includes(k))) return fail(400, "Нечего менять");
   const db = await getDb();
-  if (body.ready === true) {
-    const [row] = await db
-      .select({ n: sql<number>`count(*)::int`, size: sql<number>`coalesce(sum(length(${bookChunks.data})),0)::int` })
-      .from(bookChunks)
-      .where(eq(bookChunks.bookId, book.id));
-    if (row.n !== book.chunkCount || row.size !== book.size) return fail(409, "Файл загружен не полностью");
-    patch.ready = 1;
-  }
-  if (!Object.keys(patch).length) return fail(400, "Нечего менять");
-  const [updated] = await db.update(books).set(patch).where(eq(books.id, book.id)).returning();
-  return Response.json({ book: publicBook(updated) });
+  await db.update(books).set({ lastPage: body.lastPage, lastOpenedAt: new Date(body.lastOpenedAt) })
+    .where(eq(books.id, book.id));
+  return Response.json({ ok: true });
 }
 
+// Remove just the verified legacy file and its descriptive metadata, retaining annotation references.
 export async function DELETE(req: Request, ctx: Ctx) {
-  const book = await load(req, ctx);
-  if (!book) return fail(404, "Книга не найдена");
+  const owner = ownerFrom(req);
+  const { id } = await ctx.params;
+  const book = owner && isUuid(id) ? await findBook(owner, id) : null;
+  if (!book?.ready || !book.chunkCount) return fail(404, "Книга не найдена");
+  const body = await req.json().catch(() => null);
+  if (!isHash(body?.sha256) || (book.sha256 && book.sha256 !== body.sha256)) return fail(400, "Некорректные данные книги");
   const db = await getDb();
-  await db.delete(books).where(eq(books.id, book.id));
+  await db.transaction(async tx => {
+    // If a hash-only row already exists (e.g. a legacy book had no hash), keep it canonical.
+    const [target] = await tx.select({id: books.id}).from(books)
+      .where(and(eq(books.owner, book.owner), eq(books.sha256, body.sha256), eq(books.ready, 1)))
+      .orderBy(books.chunkCount, books.createdAt).limit(1);
+    await tx.delete(bookChunks).where(eq(bookChunks.bookId, book.id));
+    await tx.update(books).set({ title: "", author: "", color: "", shelf: "", lastDevice: "",
+      size: 0, chunkCount: 0, pageCount: 0, sha256: target && target.id !== book.id ? null : body.sha256 }).where(eq(books.id, book.id));
+  });
   return Response.json({ ok: true });
 }

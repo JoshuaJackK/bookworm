@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { Download, FileLock2, Upload } from "lucide-react";
 import { useLanguage } from "@/lib/client/i18n";
-import { isStatic } from "@/lib/client/api";
 import { exportLibrary, inspectLibrary } from "@/lib/client/libraryBackup";
+import { StorageProtection } from "./StorageProtection";
 import Modal from "./Modal";
 
-export default function LibraryBackup({ count, refresh, onClose, onLamp }: {
+export default function LibraryBackup({ count, refresh, onClose, onLamp, last, onExport }: {
+  last: number; onExport: () => void;
   count: number; refresh: () => Promise<void>; onClose: () => void; onLamp: (on: boolean) => void;
 }) {
   const { tr } = useLanguage();
@@ -49,6 +50,7 @@ export default function LibraryBackup({ count, refresh, onClose, onLamp }: {
         link.href = URL.createObjectURL(data);
         link.download = "Bookworm-" + new Date().toISOString().slice(0, 10) + ".bookworm";
         link.click();
+        onExport();
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         setResult(tr("Архив подготовлен. Проверьте загрузки браузера и сохраните пароль отдельно."));
       }
@@ -64,13 +66,14 @@ export default function LibraryBackup({ count, refresh, onClose, onLamp }: {
   }
 
   return <Modal title={tr("Копия библиотеки")} onClose={() => { if (!busy) onClose(); }}>
+    {!restore && !result && <StorageProtection last={last} />}
     {!supported ? <p>{tr("Для резервных копий откройте книгу через HTTPS или localhost.")}</p> :
       result ? <div className="space-y-5">
         <p role="status" className="text-sm leading-6 text-[#ebd4a1]">{result}</p>
         <button className="btn-gold w-full" onClick={onClose}>{tr("Готово")}</button>
       </div> :
-      <form className="space-y-4 text-sm" onSubmit={e => { e.preventDefault(); void run(); }}>
-        <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <form className="space-y-3 text-sm" onSubmit={e => { e.preventDefault(); void run(); }}>
+        <fieldset disabled={busy} className="min-w-0 space-y-3">
           <div className="grid grid-cols-2 rounded-full bg-black/25 p-1">
             {[false, true].map(mode => <button key={String(mode)} type="button" aria-pressed={mode === restore}
               className="cursor-pointer rounded-full px-2 py-2 text-white/70 aria-pressed:bg-[#e5ca91] aria-pressed:text-[#29190e]"
@@ -82,7 +85,6 @@ export default function LibraryBackup({ count, refresh, onClose, onLamp }: {
           {preview ? <>
             <p className="text-[#ebd4a1]">{tr("Книг {0} · В корзине {1} · Пометок {2}", preview.count, preview.archived, preview.annotations)}</p>
             <p className="leading-5 text-white/75">{tr("Добавим недостающие книги и пометки. У имеющихся книг сохраним текущие названия, место чтения и правки.")}</p>
-            {!isStatic && !!preview.archived && <p>{tr("На сервере книги из корзины вернутся на полки.")}</p>}
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1 accent-[#ebd4a1]" checked={settings} onChange={e => setSettings(e.target.checked)} />
               {tr("Применить общие настройки и оформление новых книг")}

@@ -77,6 +77,12 @@ try {
     await Promise.all([a,b].map(p => text(p, "Облачная библиотека подключена").waitFor()));
   }
   await a.locator("input[type=file]").first().setInputFiles("public/demo.pdf");
+  if (b) {
+    assert.equal(await button(b, "Открыть книгу").count(), 0);
+    await b.locator("input[type=file]").first().setInputFiles({
+      name: "Different filename.pdf", mimeType: "application/pdf", buffer: await readFile("public/demo.pdf"),
+    });
+  }
   const pages = b ? [a,b] : [a];
   const all = fn => Promise.all(pages.map(fn));
   await all(p => button(p, "Открыть книгу").waitFor());

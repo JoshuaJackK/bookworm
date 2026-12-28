@@ -3,6 +3,8 @@
 import { useLanguage } from "@/lib/client/i18n";
 import { useState } from "react";
 import { basePath, cloudCode, switchLibrary } from "@/lib/client/api";
+import { migrateLibrary } from "@/lib/client/migration";
+import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
 
 export default function CloudDialog({ onClose, incoming }: { onClose: () => void; incoming: string }) {
@@ -15,20 +17,21 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
   const [reveal, setReveal] = useState(false);
 
   async function run(action: "create" | "connect" | "import") {
+    if (!navigator.onLine) return setStatus(tr("Для этого действия нужен интернет."));
     setBusy(true);
     setStatus(tr("Подключение…"));
     try {
       const cloud = await import("@/lib/client/vault");
       const key = action === "create" ? cloud.newCode() : action === "connect" ? cloud.normalize(input) : code!;
-      const vault = await cloud.connectVault(key, action === "create");
-      if (action === "create") {
+      await cloud.connectVault(key, action === "create");
+      if (action === "create" || (action === "connect" && migrate)) {
         localStorage.setItem("bookworm.cloud.v1", key);
         setCode(key);
         setReveal(true);
       }
       let count = 0;
       if (action === "import" || migrate) {
-        count = await vault.importLocal(p => setStatus(tr("Перенос книг · ") + Math.round(p * 100) + "%"));
+        count = (await migrateLibrary("browser", p => setStatus(tr("Перенос книг · ") + Math.round(p * 100) + "%"))).length;
       }
       if (action === "connect") return switchLibrary(key);
       setStatus(action === "import" ? tr("Добавлено книг — ") + count : tr("Библиотека создана. Сохраните код в надёжном месте."));
@@ -46,8 +49,8 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
 
   return <Modal title={tr("Синхронизация")} onClose={() => { if (!busy) onClose(); }}>
     <div className="space-y-4 text-sm leading-relaxed text-white/75">
-      <p>{tr("Книги, место чтения, закладки и пометки хранятся в Firebase в зашифрованном виде. Для работы с облачной библиотекой нужен интернет.")}</p>
-      <p className="text-[#f3d99a]">{tr("Код и ссылка дают полный доступ к библиотеке, включая удаление книг. Передавайте их только на свои устройства. Восстановить утраченный код нельзя.")}</p>
+      <p>{tr("Файлы и названия книг остаются на устройстве. Синхронизируются только SHA-256 файла, пометки, закладки и прогресс. На другом устройстве подключите тот же код и добавьте тот же файл. Имя файла может отличаться.")}</p>
+      <p className="text-[#f3d99a]">{tr("Код и ссылка дают доступ к пометкам и прогрессу. Храните их в тайне. Восстановить утраченный код нельзя.")}</p>
       <fieldset disabled={busy} className="space-y-4 disabled:opacity-60">
         {code ? <>
           <p className="text-emerald-300">{tr("Облачная библиотека подключена")}</p>
@@ -57,14 +60,15 @@ export default function CloudDialog({ onClose, incoming }: { onClose: () => void
             <button className="btn-gold" onClick={() => copy(false)}>{tr("Копировать код")}</button>
             <button className="btn-ghost" onClick={() => copy(true)}>{tr("Личная ссылка")}</button>
           </div>
-          <button className="btn-ghost w-full" onClick={() => run("import")}>{tr("Добавить местные книги в облако")}</button>
-          <p>{tr("Скопируются отсутствующие книги вместе с прогрессом и пометками. Исходные файлы останутся в этом браузере.")}</p>
+          <button className="btn-ghost w-full" onClick={() => run("import")}>{tr("Подключить местные книги")}</button>
+          <p>{tr("Файлы скопируются в профиль на этом устройстве. В облако отправятся только данные чтения.")}</p>
+          <LegacyFiles />
           <button className="cursor-pointer underline" onClick={() => {
             if (confirm(tr("Код сохранён? Чтобы вернуться в облачную библиотеку, его нужно будет ввести снова."))) switchLibrary();
           }}>{tr("Отключить это устройство")}</button>
         </> : <>
           <label className="flex items-start gap-3"><input className="mt-1" type="checkbox" checked={migrate} onChange={e => setMigrate(e.target.checked)}/>
-            {tr("Скопировать в облако книги и пометки из этого браузера. Местные копии сохранятся.")}</label>
+            {tr("Подключить книги из этого браузера и синхронизировать их пометки и прогресс.")}</label>
           <button className="btn-gold w-full" onClick={() => run("create")}>{tr("Создать облачную библиотеку")}</button>
         </>}
         {(!code || incoming) && <div className="space-y-2 border-t border-white/15 pt-4">

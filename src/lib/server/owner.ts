@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { isHash } from "@/lib/client/reading";
 import { getDb } from "@/db";
 import { books } from "@/db/schema";
 
@@ -14,12 +15,13 @@ export const isUuid = (v: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
 export async function findBook(owner: string, id: string) {
-  if (!isUuid(id)) return null;
+  if (!isUuid(id) && !isHash(id)) return null;
   const db = await getDb();
   const [book] = await db
     .select()
     .from(books)
-    .where(and(eq(books.id, id), eq(books.owner, owner)));
+    .where(and(isHash(id) ? and(eq(books.sha256, id), eq(books.ready, 1)) : eq(books.id, id), eq(books.owner, owner)))
+    .orderBy(books.chunkCount, books.createdAt).limit(1);
   return book ?? null;
 }
 

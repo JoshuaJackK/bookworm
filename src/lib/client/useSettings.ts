@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { loadSettings, storeSettings } from "./api";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Settings, localSettings, sanitize, saveLocalSettings } from "./settings";
 
 const motionQuery = "(prefers-reduced-motion: reduce)";
@@ -11,7 +10,7 @@ function subscribeMotion(notify: () => void) {
   return () => media.removeEventListener("change", notify);
 }
 
-/** Настройки хранятся локально и синхронизируются с библиотекой на сервере. */
+/** Настройки хранятся локально. */
 export function useSettings(id: string) {
   const key = "bookworm.preferences." + id;
   const [overrides, setOverrides] = useState<Partial<Settings>>(() => {
@@ -19,21 +18,6 @@ export function useSettings(id: string) {
     catch { return {}; }
   });
   const [defaults, setSettings] = useState<Settings>(localSettings);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const touched = useRef(false);
-
-  useEffect(() => {
-    loadSettings()
-      .then((remote) => {
-        if (remote && !touched.current) {
-          const s = sanitize(remote);
-          setSettings(s);
-          saveLocalSettings(s);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const update = useCallback((patch: Partial<Settings>) => {
     const { sound, audioEnabled, mix, toolSound, haptics, ambience, volume, ...reading } = patch;
     if (Object.keys(reading).length) {
@@ -44,12 +28,9 @@ export function useSettings(id: string) {
     const global = Object.fromEntries(Object.entries({ sound, audioEnabled, mix, toolSound, haptics, ambience, volume })
       .filter(([, value]) => value !== undefined));
     if (!Object.keys(global).length) return;
-    touched.current = true;
     setSettings((prev) => {
       const next = { ...prev, ...global };
       saveLocalSettings(next);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => storeSettings(next).catch(() => {}), 700);
       return next;
     });
   }, [key, overrides]);

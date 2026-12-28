@@ -1,7 +1,7 @@
 import type { WriteAction } from "./conflicts";
 import type { Annotation } from "../types";
 
-export type Edit = { key: string; value: Annotation | null | number; bases?: string[]; restore?: boolean };
+export type Edit = { key: string; value: Annotation | null | number; at?: string; bases?: string[]; restore?: boolean };
 export type Journal = {
   put: (edit: Edit) => Promise<void>;
   remove: (key: string) => Promise<void>;
@@ -15,11 +15,13 @@ export class Outbox {
   private failed = new Set<string>();
   private journal: Journal;
   private send: (edit: Edit) => Promise<WriteAction | undefined>;
-  private changed: (failed: boolean) => void;
+  private changed: (failed: boolean, unsafe: boolean) => void;
+  private writing = new Set<string>();
+  get unsafe() { return this.writing.size > 0; }
   private disk = new Map<string, Promise<void>>();
   revision = 0;
 
-  constructor(journal: Journal, send: (edit: Edit) => Promise<WriteAction | undefined>, changed: (failed: boolean) => void) {
+  constructor(journal: Journal, send: (edit: Edit) => Promise<WriteAction | undefined>, changed: (failed: boolean, unsafe: boolean) => void) {
     this.journal = journal;
     this.send = send;
     this.changed = changed;
@@ -29,13 +31,13 @@ export class Outbox {
   private write(key: string, fn: () => Promise<void>) {
     const task = (this.disk.get(key) ?? Promise.resolve()).then(fn).catch(() => {
       this.failed.add(key);
-      this.changed(true);
+      this.changed(true, this.unsafe);
     });
     this.disk.set(key, task);
     return task;
   }
 
-  add(edit: Edit) {
+  add(edit: Edit, fromDisk = false) {
     this.revision++;
     const previous = this.pending.get(edit.key);
     // Only chain revisions actually derived from the pending value.
@@ -45,7 +47,13 @@ export class Outbox {
       if (previous?.restore && edit.value && typeof edit.value !== "number" && !edit.value.deletedAt) edit.restore = true;
     }
     this.pending.set(edit.key, edit);
-    this.write(edit.key, () => this.journal.put(edit));
+    if (!fromDisk) {
+      this.writing.add(edit.key);
+      this.write(edit.key, async () => {
+        await this.journal.put(edit);
+        if (this.pending.get(edit.key) === edit) this.writing.delete(edit.key);
+      });
+    }
     void this.flush(edit.key);
   }
 
@@ -66,7 +74,7 @@ export class Outbox {
         } catch {
           if (this.pending.get(key) !== edit) continue;
           this.failed.add(key);
-          this.changed(true);
+          this.changed(true, this.unsafe);
           return;
         }
         if (this.pending.get(key) !== edit) continue;
@@ -75,9 +83,10 @@ export class Outbox {
         if (this.pending.get(key) !== edit) continue;
         if (this.failed.has(key)) return;
         this.disk.delete(key);
+        this.writing.delete(key);
         this.pending.delete(key);
         this.revision++;
-        this.changed(this.failed.size > 0);
+        this.changed(this.failed.size > 0, this.unsafe);
         this.onSettled?.(edit, result);
       }
     } finally {

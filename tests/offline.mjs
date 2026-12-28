@@ -1,0 +1,172 @@
+// Run after npm run build:pages and npm run build. All API traffic stays on loopback.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { chromium } from "playwright-core";
+import next from "next";
+
+const types = {
+  ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".html": "text/html",
+  ".txt": "text/x-component", ".wasm": "application/wasm", ".woff2": "font/woff2", ".webp": "image/webp",
+  ".png": "image/png", ".webmanifest": "application/manifest+json", ".pdf": "application/pdf",
+};
+// Chrome disables PWA installation in incognito contexts. Use a temporary profile.
+const context = await chromium.launchPersistentContext("", { channel: "chrome", args: ["--enable-unsafe-swiftshader"],
+  viewport: { width: 940, height: 680 }, reducedMotion: "reduce" });
+const errors = [];
+async function profile(handler, path = "/") {
+  let disconnected = false;
+  const server = createServer((req, res) => disconnected ? res.destroy() : handler(req, res));
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port + path;
+  await context.setOffline(false);
+  const page = await context.newPage();
+  const button = name => page.getByRole("button", { name, exact: true });
+  page.on("pageerror", e => { errors.push(e.message); console.error(e); });
+  page.setDefaultTimeout(20000);
+  await page.goto(base);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const manifest = await page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json());
+  assert.equal(manifest.display, "standalone");
+  const cdp = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
+  assert.deepEqual(installabilityErrors, []);
+  await cdp.detach();
+  async function offline(value) {
+    disconnected = value;
+    await page.context().setOffline(value);
+  }
+  return { page, button, offline, close: async () => { await page.close(); server.close(); } };
+}
+
+async function localTest() {
+  const { page, button, offline, close } = await profile(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const path = resolve("site/out", "." + decodeURIComponent(url.pathname.slice("/bookworm".length)) +
+      (url.pathname.endsWith("/") ? "index.html" : ""));
+    if (path.startsWith(resolve("site/out") + sep)) {
+      const data = await readFile(path).catch(() => null);
+      if (data) return res.writeHead(200, { "Content-Type": types[extname(path)] ?? "application/octet-stream" }).end(data);
+    }
+    res.writeHead(404).end();
+  }, "/bookworm/");
+  await offline(true);
+  await page.reload();
+  await button("About Bookworm").click();
+  await page.getByText("Bookworm is ready for offline use").waitFor();
+  await page.keyboard.press("Escape");
+  await button("Add sample book").click();
+  await button("Open book").waitFor();
+  await button("Remind me in a week").click();
+  await page.reload();
+  await button("Open book").waitFor();
+  assert.equal(await button("Remind me in a week").count(), 0);
+  await page.evaluate(() => {
+    navigator.storage.persisted = async () => false;
+    navigator.storage.persist = async () => false;
+  });
+  await button("Library backup").click();
+  await page.getByRole("progressbar").waitFor();
+  await button("Request persistent storage").click();
+  await page.getByText("Your browser declined persistent storage.").waitFor();
+  await page.evaluate(() => { navigator.storage.persist = async () => true; });
+  await button("Request persistent storage").click();
+  await page.getByText(/Persistent storage is enabled/).waitFor();
+  for (const input of await page.locator('input[type=password]').all()) await input.fill("offline-test-password");
+  const download = page.waitForEvent("download");
+  await button("Download archive").click();
+  assert.match((await download).suggestedFilename(), /\.bookworm$/);
+  await button("Done").click();
+  await page.reload();
+  await button("Library backup").click();
+  await page.getByText("Last backup on this device", { exact: false }).waitFor();
+  assert.equal(await page.getByText("No backups yet").count(), 0);
+  await page.keyboard.press("Escape");
+  await button("Open book").click();
+  await button("Bookmark").waitFor();
+  await page.reload();
+  await button("Bookmark").waitFor();
+  await close();
+  console.log("Offline static startup, persistence, archive, reminders and PDF reader passed");
+}
+
+async function remoteTest() {
+  const app = next({ dev: false });
+  await app.prepare();
+  const handler = app.getRequestHandler();
+  const bytes = await readFile("public/demo-en.pdf");
+  const hash = (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex");
+  const progress = { lastPage: 1, lastOpenedAt: null };
+  const traffic = [];
+  const annotations = [];
+  const { page, button, offline, close } = await profile(async (req, res) => {
+    if (!req.url.startsWith("/api/")) return handler(req, res);
+    const json = value => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    traffic.push({ path: req.url, method: req.method, body: body.toString() });
+    if (req.method === "POST") return json({ok: true});
+    if (req.method === "PUT") { annotations.push(JSON.parse(body)); return json({ action: "write" }); }
+    if (req.method === "PATCH") Object.assign(progress, JSON.parse(body));
+    return json({ progress, annotations });
+  });
+  await button("Add sample book").waitFor();
+  await page.locator("input[type=file]").first().setInputFiles({name:"private-file.pdf", mimeType:"application/pdf", buffer:bytes});
+  await button("Open book").waitFor();
+  await offline(true);
+  await page.reload();
+  await button("Open book").click();
+  await button("Bookmark").click();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(async () => {
+    const db = await new Promise(resolve => {
+      const req = indexedDB.open("bookworm-pending");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const n = await new Promise(resolve => {
+      const req = db.transaction("edits").objectStore("edits").count();
+      req.onsuccess = () => resolve(req.result);
+    });
+    db.close();
+    return n >= 2;
+  });
+  await button("Back to library").click();
+  await button("All annotations").waitFor();
+  await button("All annotations").click();
+  await page.getByRole("dialog").getByText(/Bookmark/).first().waitFor();
+  await page.keyboard.press("Escape");
+  await offline(false);
+  await page.waitForFunction(async id => {
+    const data = await (await fetch("/api/books/" + id)).json();
+    return data.annotations.length && data.progress.lastPage > 1;
+  }, hash);
+  assert.equal(annotations.length, 1);
+  assert.equal(annotations[0].type, "bookmark");
+  assert.ok(traffic.some(r => r.method === "POST"));
+  for (const r of traffic) {
+    assert.ok(["/api/books","/api/books/" + hash,"/api/books/" + hash + "/annotations"].includes(r.path),r.path);
+    assert.doesNotMatch(r.body, /%PDF|private-file|author|title|shelf|chunkCount|lastDevice|quote|prefix|suffix/);
+    if (r.method === "POST") assert.deepEqual(JSON.parse(r.body), {sha256:hash});
+    if (r.method === "PATCH") assert.deepEqual(Object.keys(JSON.parse(r.body)).sort(), ["lastOpenedAt","lastPage"]);
+  }
+  await close();
+  await app.close();
+  console.log("Device-only file, hash-only registration, closed-book replay and bookmark passed");
+}
+
+try {
+  await localTest();
+  await remoteTest();
+  assert.deepEqual(errors, []);
+} catch (e) {
+  for (const page of context.pages()) {
+    console.error(page.url(), await page.locator("body").innerText().catch(() => ""));
+  }
+  console.error(e);
+  process.exitCode = 1;
+} finally {
+  await context.close();
+  process.exit(process.exitCode ?? 0);
+}

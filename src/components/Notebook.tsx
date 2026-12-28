@@ -6,7 +6,8 @@ import NoteHistory from "./NoteHistory";
 import { revise, versionOf } from "@/lib/client/conflicts";
 import { Download, History, RotateCcw } from "lucide-react";
 import type { Annotation, BookMeta } from "@/lib/types";
-import { getBook, patchBook, readerPath, saveAnnotation } from "@/lib/client/api";
+import { withPending } from "@/lib/client/journal";
+import { getBook, navigate, patchBook, readerPath, saveAnnotation } from "@/lib/client/api";
 import { downloadBackup, parseBackup, planRestore } from "@/lib/client/backup";
 import { findByContent, verifiedHash } from "@/lib/client/matching";
 import { KIND } from "@/lib/client/markLabels";
@@ -31,7 +32,7 @@ export default function Notebook({ books, archived, refresh, onClose }: {
       const result = [];
       for (const book of books) {
         if (stopped) return;
-        result.push(await getBook(book.id));
+        result.push(await getBook(book.id).then(withPending));
       }
       if (!stopped) setRows(result);
     })().catch(() => { if (!stopped) setMessage(tr("Не удалось загрузить пометки.")); });
@@ -64,7 +65,7 @@ export default function Notebook({ books, archived, refresh, onClose }: {
     if (!confirm(book.title + "\n" + tr("Добавить пометки ({0}) и открыть стр. {1}? Конфликты ({2}) останутся без изменений.",
       plan.additions.length, plan.page, plan.conflicts))) return;
     for (const mark of plan.additions) await saveAnnotation(book.id, mark, []);
-    router.push(readerPath(book.id) + "#page=" + plan.page);
+    navigate(router, readerPath(book.id) + "#page=" + plan.page);
   }
 
   const groups = rows.map(({ book, annotations }) => ({
@@ -102,13 +103,13 @@ export default function Notebook({ books, archived, refresh, onClose }: {
           <h3 className="truncate font-['PT_Serif'] text-lg text-[#f3d99a]">{book.title} · {marks.length}</h3>
           <button className="icon-btn" title={tr("Сохранить JSON")} aria-label={tr("Сохранить JSON")}
             onClick={() => run(async () => {
-              const latest = await getBook(book.id);
+              const latest = await getBook(book.id).then(withPending);
               await downloadBackup(book, await verifiedHash(book), latest.book.lastPage, latest.annotations);
             })}><Download size={17} /></button>
         </div>
         {marks.map(a => <div key={a.id} className="my-2 flex items-center gap-2 border-l-2 pl-3" style={{borderColor: a.color}}>
           <button className="min-w-0 flex-1 cursor-pointer text-left text-sm hover:underline"
-            onClick={() => router.push(readerPath(book.id) + "#page=" + a.page)}>
+            onClick={() => navigate(router, readerPath(book.id) + "#page=" + a.page)}>
             <span className="text-xs text-white/60">{tr(KIND[a.type])} · {tr("стр.")} {a.page}</span>
             <span className="line-clamp-3 break-words">{[a.data.quote, a.data.text, a.data.label].filter(Boolean).join(" · ")}</span>
           </button>

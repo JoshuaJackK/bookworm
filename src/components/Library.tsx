@@ -30,10 +30,13 @@ import { Bookcase, MoveDialog } from "./Bookcase";
 import { moveBooks, shelfNames } from "@/lib/client/shelves";
 import Notebook from "./Notebook";
 import { ImportQueue, useImportQueue } from "./ImportQueue";
+import { BackupReminder, useBackupReminder } from "./StorageProtection";
+import { createJournal, withPending } from "@/lib/client/journal";
+import { InstallApp, useOnline } from "./OfflineApp";
 import LibraryBackup from "./LibraryBackup";
 import { droppedBooks } from "@/lib/client/importBooks";
 import CloudDialog from "./CloudDialog";
-import { watchCloud, cloudCode, basePath, readerPath, isStatic, deleteBook, listBooks, normalizeKey, patchBook, setLibraryKey, libraryKey } from "@/lib/client/api";
+import { cloudCode, basePath, readerPath, isStatic, listBooks, deleteBook, navigate, normalizeKey, patchBook, setLibraryKey, libraryKey } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
 import { loadLinen } from "@/lib/client/binding";
 import { shelfCover } from "@/lib/client/coverArt";
@@ -55,6 +58,7 @@ const progress = (b: BookMeta) => (b.lastOpenedAt ? Math.round((b.lastPage / b.p
 export default function Library() {
   const { tr, language } = useLanguage();
   const router = useRouter();
+  const reminder = useBackupReminder();
   const host = useRef<HTMLDivElement>(null);
   const shelf = useRef<ShelfScene | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -65,6 +69,7 @@ export default function Library() {
   const [query, setQuery] = useState<string | null>(null);
   const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "backup" | "edit" | "delete">(null);
   const [incoming, setIncoming] = useState("");
+  const online = useOnline();
   const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [view, setView] = useState<"book" | "case" | "list" | null>(null);
@@ -89,15 +94,21 @@ export default function Library() {
     try { localStorage.setItem("bookworm.shelf.lamp", lamp ? "off" : "on"); } catch { /* Session only */ }
   };
 
+  const request = useRef(0);
   const refresh = useCallback(async () => {
+    const sequence = ++request.current;
     try {
       const all = await listBooks();
+      if (!navigator.onLine) {
+        for (const book of all) await withPending({ book, annotations: [] });
+      }
+      if (sequence !== request.current) return;
       setArchived(all.filter(b => b.archivedAt));
       const list = all.filter(b => !b.archivedAt);
       setBooks((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
       setView(prev => prev ?? (list.length > 16 ? "case" : "book"));
     } catch (e) {
-      setError((e as Error).message);
+      if (sequence === request.current) setError((e as Error).message);
     }
   }, []);
 
@@ -116,7 +127,6 @@ export default function Library() {
       history.replaceState(null, "", "/");
       if (k !== libraryKey() && window.confirm(tr("Подключить это устройство к библиотеке из ссылки?"))) {
         setLibraryKey(k);
-        localStorage.removeItem("folio.settings");
       }
     }
     const initial = window.setTimeout(() => {
@@ -125,18 +135,24 @@ export default function Library() {
       setCloud(!!cloudCode());
       void refresh();
     }, 0);
-    const stop = watchCloud(null, refresh, () => setError(tr("Облачная библиотека недоступна. Обновите страницу.")));
-    const reload = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
+    const reload = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1" || e.key === "folio.key") location.reload(); };
     window.addEventListener("storage", reload);
-    const timer = stop ? undefined : setInterval(() => document.visibilityState === "visible" && void refresh(), 6000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && (isStatic || navigator.onLine)) void refresh();
+    }, 6000);
     window.addEventListener("focus", refresh);
+    window.addEventListener("offline", refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("bookworm:synced", refresh);
     return () => {
       window.clearTimeout(initial);
       window.removeEventListener("hashchange", receiveLink);
-      stop?.();
       window.removeEventListener("storage", reload);
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("offline", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("bookworm:synced", refresh);
     };
   }, [refresh, tr]);
 
@@ -179,7 +195,7 @@ export default function Library() {
         shelf.current = new mod.ShelfScene(
           host.current,
           (id) => setSelected(id),
-          (id) => router.push(readerPath(id)),
+          (id) => navigate(router, readerPath(id)),
           () => fileInput.current?.click(),
           () => setOpening(true),
         );
@@ -224,7 +240,7 @@ export default function Library() {
   const open = useCallback(
     (id: string) => {
       if (!listView && id === current?.id && shelf.current) shelf.current.openSelected();
-      else router.push(readerPath(id));
+      else navigate(router, readerPath(id));
     },
     [listView, current?.id, router],
   );
@@ -397,6 +413,12 @@ export default function Library() {
         </div>
       </header>
 
+      {!online && (cloud || !isStatic) && !inspecting && !opening && !panel && <p role="status" className="backup-reminder glass rounded-2xl px-3 py-2 text-xs text-[#ebd4a1]">
+        {tr("Без сети · Правки синхронизируются после подключения")}
+      </p>}
+      {(online || (isStatic && !cloud)) && reminder.due && !!books?.length && !panel && !opening && !inspecting && !importing && !queue.notice && query === null &&
+        <BackupReminder open={() => setPanel("backup")} later={reminder.later} />}
+
       <input
         ref={fileInput}
         multiple
@@ -472,9 +494,9 @@ export default function Library() {
       {listView && !empty && (
         <ul className="thin-scroll relative z-10 mx-auto w-full max-w-3xl flex-1 space-y-2 overflow-y-auto px-4 pb-8">
           {visible.map((b, i) => (
-            <li key={b.id} className="rise" style={{ animationDelay: `${i * 40}ms` }}>
+            <li key={b.id} className="rise flex items-center gap-2" style={{ animationDelay: `${i * 40}ms` }}>
               <button
-                className="flex w-full cursor-pointer items-center gap-4 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5"
                 onClick={() => open(b.id)}
               >
                 <span className="h-16 w-11 flex-none rounded-r-md border-l-4 border-black/40 shadow-lg" style={{ background: b.color }} />
@@ -508,7 +530,7 @@ export default function Library() {
                 {tr("Поставить на полку демо-книгу")}
               </button>
             </div>
-            {cloud ? <p className="shelf-sync">{tr("Облачная библиотека подключена")}</p> :
+            {cloud ? <p className="shelf-sync"><span>{tr("Облачная библиотека подключена")}</span> · {tr("Добавьте тот же файл для синхронизации пометок.")}</p> :
             <button className="shelf-sync cursor-pointer underline underline-offset-4" onClick={() => setPanel("sync")}>
               {isStatic ? tr("Синхронизация между устройствами") : tr("У меня уже есть код библиотеки")}
             </button>}
@@ -547,7 +569,7 @@ export default function Library() {
       {collecting && <p role="status" className="glass fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl p-4">{tr("Собираем файлы…")}</p>}
       {queue.batch && <ImportQueue batch={queue.batch} cancel={queue.cancel} close={queue.close} retry={addFiles} />}
       {queue.notice && !panel && <p role="status" className="glass pointer-events-none fixed left-1/2 top-16 z-40 max-w-[90vw] -translate-x-1/2 truncate rounded-full px-4 py-2 text-sm">{queue.notice}</p>}
-      {panel === "backup" && <LibraryBackup onClose={() => setPanel(null)} onLamp={setLamp} refresh={refresh} count={(books?.length ?? 0) + archived.length} />}
+      {panel === "backup" && <LibraryBackup last={reminder.last} onExport={reminder.exported} onClose={() => setPanel(null)} onLamp={setLamp} refresh={refresh} count={(books?.length ?? 0) + archived.length} />}
 
       {error && (
         <div className="glass rise fixed left-1/2 top-16 z-40 flex w-[min(440px,92vw)] -translate-x-1/2 items-center gap-2 rounded-2xl py-2 pl-4 pr-2 text-sm text-red-200">
@@ -571,6 +593,7 @@ export default function Library() {
             <li>{tr("Внутри: тяните страницу за край, выделяйте текст, рисуйте, ставьте закладки и заметки.")}</li>
             <li>{tr("Значок устройств вверху — синхронизация по коду библиотеки.")}</li>
           </ul>
+          <InstallApp />
         </Modal>
       )}
       {panel === "edit" && current && (
@@ -596,7 +619,7 @@ export default function Library() {
       {panel === "delete" && current && (
         <Modal title={tr("Убрать с полки?")} onClose={() => setPanel(null)}>
           <p className="mb-5 text-sm text-white/65">
-            {cloud ? tr("«{0}» переместится в архив на всех устройствах. Вернуть книгу можно в разделе «Все пометки».", current.title) : tr("«{0}» будет удалена вместе с закладками и заметками {1}.", current.title, isStatic && !cloud ? tr("в этом браузере") : tr("на всех устройствах"))}
+            {cloud || !isStatic ? tr("Удалить «{0}» с этого устройства? Синхронизированные пометки и прогресс сохранятся. Чтобы вернуть их, добавьте тот же файл.", current.title) : tr("«{0}» будет удалена вместе с закладками и заметками {1}.", current.title, tr("в этом браузере"))}
           </p>
           <div className="flex justify-end gap-2">
             <button className="btn-ghost" onClick={() => setPanel(null)}>
@@ -606,11 +629,15 @@ export default function Library() {
               className="cursor-pointer rounded-full bg-red-800 px-5 py-2 font-bold"
               onClick={async () => {
                 setPanel(null);
-                await deleteBook(current.id).catch((e) => setError((e as Error).message));
+                try {
+                  const { edits } = await createJournal(current.id, () => {}, () => {});
+                  if (edits.length) throw new Error(tr("Откройте «{0}» и дождитесь сохранения пометок.", current.title));
+                  await deleteBook(current.id);
+                } catch (e) { setError((e as Error).message); }
                 await refresh();
               }}
             >
-              {cloud ? tr("В архив") : tr("Удалить")}
+              {tr("Удалить")}
             </button>
           </div>
         </Modal>

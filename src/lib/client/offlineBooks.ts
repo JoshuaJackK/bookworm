@@ -1,0 +1,89 @@
+import { openDB, type DBSchema } from "idb";
+import type { BookMeta, Annotation } from "../types";
+import { fingerprint } from "./backup";
+import { translate as tr } from "./i18n";
+import { libraryScope, storageId } from "./storage";
+
+export type Snapshot = { book: BookMeta; annotations: Annotation[] };
+type Box = { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
+type Store = { key: [string, string]; value: Box };
+interface Copies extends DBSchema { snapshots: Store; files: Store }
+const connect = () => openDB<Copies>("bookworm-offline", 1, {
+  upgrade(db) {
+    db.createObjectStore("snapshots");
+    db.createObjectStore("files");
+  },
+});
+let connection: ReturnType<typeof connect> | undefined;
+const encoder = new TextEncoder();
+
+export async function openDevice() {
+  const scope = libraryScope();
+  const identity = storageId();
+  const secret = await crypto.subtle.digest("SHA-256", encoder.encode("bookworm-offline/v1/" + scope));
+  const key = await crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt", "decrypt"]);
+  const db = await (connection ??= connect());
+  const prefix = await identity;
+  const address = (id: string): [string, string] => [prefix, id];
+  const range = IDBKeyRange.bound(address(""), address("\uffff"));
+  const params = (path: string, iv: Uint8Array<ArrayBuffer>) =>
+    ({ name: "AES-GCM", iv, additionalData: encoder.encode(path) });
+  const seal = async (path: string, bytes: Uint8Array<ArrayBuffer>) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return { iv, data: await crypto.subtle.encrypt(params(path, iv), key, bytes) };
+  };
+  const unseal = (path: string, box: Box) => crypto.subtle.decrypt(params(path, box.iv), key, box.data);
+  async function snapshot(id: string) {
+    const box = await db.get("snapshots", address(id));
+    if (!box) return;
+    const data = JSON.parse(new TextDecoder().decode(await unseal("snapshot/" + id, box))) as Snapshot;
+    if (!data.book.sha256) {
+      data.book.sha256 = await fingerprint(await file(data.book));
+      await save(data);
+    }
+    return data;
+  }
+  async function save(data: Snapshot, bytes?: Uint8Array<ArrayBuffer>) {
+    const id = data.book.id;
+    const box = await seal("snapshot/" + id, encoder.encode(JSON.stringify(data)));
+    const file = bytes && await seal("file/" + id, bytes);
+    if (scope !== libraryScope()) throw new Error("Library changed");
+    const tx = db.transaction(["snapshots", "files"], "readwrite");
+    // A late refresh must not recreate a file removed on this device.
+    const files = tx.objectStore("files");
+    if (file) {
+      await Promise.all([files.put(file, address(id)), tx.objectStore("snapshots").put(box, address(id)), tx.done]);
+    } else if (await files.getKey(address(id))) {
+      await Promise.all([tx.objectStore("snapshots").put(box, address(id)), tx.done]);
+    }
+  }
+  async function get(id: string) {
+    const data = await snapshot(id);
+    if (!data) throw new Error(tr("Книга не найдена в этом браузере"));
+    if (scope !== libraryScope()) throw new Error("Library changed");
+    return data;
+  }
+  async function list() {
+    const keys = await db.getAllKeys("snapshots", range);
+    const books: BookMeta[] = [];
+    for (const [, id] of keys) {
+      const data = await snapshot(id);
+      if (data) books.push(data.book);
+    }
+    return books;
+  }
+  async function remove(id: string) {
+    const tx = db.transaction(["snapshots", "files"], "readwrite");
+    await Promise.all([tx.objectStore("snapshots").delete(address(id)),
+      tx.objectStore("files").delete(address(id)), tx.done]);
+  }
+  async function file(book: BookMeta) {
+    const box = await db.get("files", address(book.id));
+    if (!box) throw new Error(tr("Файл книги не найден в браузере"));
+    const bytes = new Uint8Array(await unseal("file/" + book.id, box));
+    if (bytes.length !== book.size || (book.sha256 && await fingerprint(bytes) !== book.sha256))
+      throw new Error(tr("Файл книги повреждён."));
+    return bytes;
+  }
+  return { get, list, remove, file, save, scope };
+}

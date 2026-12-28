@@ -4,6 +4,7 @@ import { useLanguage } from "@/lib/client/i18n";
 import { Check, Copy, Link2 } from "lucide-react";
 import { useState } from "react";
 import { formatKey, libraryKey, normalizeKey, setLibraryKey } from "@/lib/client/api";
+import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
 
 export default function SyncDialog({ onClose }: { onClose: () => void }) {
@@ -27,14 +28,13 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
     const k = normalizeKey(input);
     if (!k) return setError(tr("Код состоит из 16 букв и цифр."));
     setLibraryKey(k);
-    localStorage.removeItem("folio.settings");
     window.location.reload();
   };
 
   return (
     <Modal title={tr("Синхронизация")} onClose={onClose}>
       <p className="text-sm leading-relaxed text-white/65">
-        {tr("Без регистрации: книги, закладки, заметки, настройки и место чтения привязаны к коду вашей библиотеки. Введите его на другом устройстве. Храните код как пароль — любой, у кого он есть, увидит ваши книги.")}
+        {tr("Файлы и названия книг остаются на устройстве. Синхронизируются только SHA-256 файла, пометки, закладки и прогресс. На другом устройстве подключите тот же код и добавьте тот же файл. Имя файла может отличаться.")}
       </p>
       <div className="my-4 select-all rounded-2xl border border-[#c4a362]/40 bg-black/40 py-4 text-center font-mono text-lg tracking-widest text-[#f3d99a]">
         {formatKey(key)}
@@ -50,6 +50,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
           {copied === "link" ? <Check size={16} /> : <Link2 size={16} />} {tr("Ссылка для устройства")}
         </button>
       </div>
+      <LegacyFiles />
       <div className="mt-6 border-t border-white/10 pt-5">
         <label className="mb-2 block text-sm text-white/65">{tr("Подключить другую библиотеку")}</label>
         <div className="flex gap-2">
@@ -64,7 +65,7 @@ export default function SyncDialog({ onClose }: { onClose: () => void }) {
             {tr("Войти")}
           </button>
         </div>
-        <p className="mt-2 text-xs text-white/40">{tr("Перед переключением сохраните текущий код, чтобы не потерять свои книги.")}</p>
+        <p className="mt-2 text-xs text-white/40">{tr("Код и ссылка дают доступ к пометкам и прогрессу. Храните их в тайне. Восстановить утраченный код нельзя.")}</p>
         {error && <p className="mt-2 text-sm text-red-300">{error}</p>}
       </div>
     </Modal>

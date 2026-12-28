@@ -1,0 +1,24 @@
+// Include lazy reader, PDF and cloud chunks even if no book was opened during installation.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const pages = process.argv.includes("--pages");
+const output = pages ? "site/out" : "public";
+const next = pages ? "site/.next" : ".next";
+const build = readFileSync(join(next, "BUILD_ID"), "utf8").trim();
+function files(root, extensions) {
+  return readdirSync(root, { recursive: true }).filter(p => extensions.test(p))
+    .map(p => p.replaceAll("\\", "/")).sort();
+}
+const assets = [
+  "", pages ? "read/" : "read", "manifest.webmanifest", "bookworm-192.png", "bookworm-512.png",
+  "binding.webp", "cabinet.webp", "walnut.png", "demo.pdf", "demo-en.pdf",
+  ...files(join(output, "pdfjs"), /\.(bcmap|pfb|ttf|wasm|m?js)$/).map(p => "pdfjs/" + p),
+  ...files(pages ? "site/out/_next/static" : ".next/static", /\.(js|css|woff2?|wasm)$/)
+    .map(p => "_next/static/" + p),
+];
+const worker = readFileSync("offline-worker.js", "utf8")
+  .replace('"BUILD_ID"', JSON.stringify(build))
+  .replace('["ASSETS"]', JSON.stringify(assets));
+writeFileSync(join(output, "sw.js"), worker);
+console.log("Offline files:", assets.length);

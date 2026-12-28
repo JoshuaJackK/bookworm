@@ -1,7 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // A library address is a random capability. Never expose a directory of libraries.
     match /vaults/{vault} {
       function validAddress() { return vault.matches('[0-9a-f]{64}'); }
       function existsVault() {
@@ -14,20 +13,26 @@ service cloud.firestore {
       }
       allow get: if validAddress();
       allow create: if validAddress() && encrypted(128);
-      match /books/{book} {
-        allow get, list, delete: if existsVault();
-        allow create, update: if existsVault() && encrypted(16384);
+      match /reading/{hash} {
+        function allowed() { return hash.matches('[0-9a-f]{64}') && existsVault(); }
+        allow get: if allowed();
+        allow create, update: if allowed() && encrypted(160);
         match /marks/{mark} {
-          allow get, list, delete: if existsVault();
-          allow create, update: if existsVault() && encrypted(240000);
+          allow get, list: if allowed();
+          allow create, update: if allowed() && encrypted(240000);
           match /history/{revision} {
-            allow get, list: if existsVault();
-            allow create: if existsVault() && encrypted(240000);
+            allow get, list: if allowed();
+            allow create: if allowed() && encrypted(240000);
           }
         }
-        match /chunks/{part} {
-          allow get, delete: if existsVault();
-          allow create, update: if existsVault() && part.matches('[0-9]{1,3}') && int(part) < 160 && encrypted(786460);
+      }
+      // Legacy originals can be recovered and removed. No new metadata or file writes.
+      match /books/{book} {
+        allow get, list, delete: if existsVault();
+        match /chunks/{part} { allow get, delete: if existsVault(); }
+        match /marks/{mark} {
+          allow get, list: if existsVault();
+          match /history/{revision} { allow get, list: if existsVault(); }
         }
       }
     }

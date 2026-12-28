@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { resolveWrite } from "@/lib/client/conflicts";
+import { isHash, syncMark } from "@/lib/client/reading";
 import { valid } from "@/lib/client/backup";
 import type { Annotation } from "@/lib/types";
 import { annotationHistory, annotations, books } from "@/db/schema";
@@ -14,7 +15,8 @@ type Ctx = { params: Promise<{ id: string }> };
 async function load(req: Request, ctx: Ctx) {
   const owner = ownerFrom(req);
   if (!owner) return null;
-  return findBook(owner, (await ctx.params).id);
+  const { id } = await ctx.params;
+  return isHash(id) || (req.method === "GET" && isUuid(id)) ? findBook(owner, id) : null;
 }
 
 export async function GET(req: Request, ctx: Ctx) {
@@ -33,14 +35,15 @@ export async function POST(req: Request, ctx: Ctx) {
   const book = await load(req, ctx);
   if (!book?.ready) return fail(404, "Книга не найдена");
   const { key, snapshot } = await req.json().catch(() => null) ?? {};
-  if (typeof key !== "string" || !isUuid(key) || !valid(snapshot, book.pageCount) ||
+  if (typeof key !== "string" || !isUuid(key) || !valid(snapshot, 2147483647) ||
       JSON.stringify(snapshot).length > 220000) return fail(400, "Некорректная заметка");
+  if (snapshot.revision != null && !isUuid(snapshot.revision)) return fail(400, "Некорректная заметка");
   const db = await getDb();
   const [parent] = await db.select({ type: annotations.type }).from(annotations)
     .where(and(eq(annotations.bookId, book.id), eq(annotations.id, snapshot.id)));
   if (!parent || parent.type !== snapshot.type) return fail(400, "Некорректная заметка");
   await db.insert(annotationHistory).values({
-    bookId: book.id, annotationId: snapshot.id, id: key, snapshot,
+    bookId: book.id, annotationId: snapshot.id, id: key, snapshot: syncMark(snapshot),
   }).onConflictDoNothing();
   return Response.json({ ok: true });
 }
@@ -56,7 +59,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     !ANNOTATION_TYPES.includes(a.type) ||
     !Number.isInteger(a.page) ||
     a.page < 1 ||
-    a.page > book.pageCount ||
+    !valid(a, 2147483647) ||
     !/^#[0-9a-f]{6}$/i.test(a.color) ||
     typeof a.data !== "object" ||
     a.data === null ||
@@ -64,6 +67,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   )
     return fail(400, "Некорректная заметка");
 
+  a.data = syncMark(a).data;
   const db = await getDb();
   const updatedAt = new Date(a.updatedAt ?? a.createdAt ?? Date.now());
   const createdAt = new Date(a.createdAt ?? updatedAt);

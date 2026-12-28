@@ -20,12 +20,15 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cloudCode, watchCloud, deviceName, downloadBook, getBook, patchBook } from "@/lib/client/api";
+import { cloudCode, watchCloud, getBook as readSnapshot, downloadBook as readFile, navigate, patchBook } from "@/lib/client/api";
 import { versionOf } from "@/lib/client/conflicts";
+import { useOnline } from "../OfflineApp";
+import { remoteLibrary } from "@/lib/client/storage";
 import { createJournal } from "@/lib/client/journal";
 import { overlay, type Outbox } from "@/lib/client/outbox";
 import { downloadBackup, fingerprint, restore } from "@/lib/client/backup";
 import { ensureFonts } from "@/lib/client/fonts";
+import { markQuote } from "@/lib/client/markLabels";
 import type { PageStore } from "@/lib/client/pageStore";
 import { loadLinen } from "@/lib/client/binding";
 import { rememberCover } from "@/lib/client/coverArt";
@@ -54,6 +57,7 @@ const BOOKMARK_COLORS = ["#b3262f", "#1f6b5a", "#2d4a8a", "#a86a12", "#6d2f7a"];
 export default function Reader({ id }: { id: string }) {
   const { tr } = useLanguage();
   const router = useRouter();
+  const online = useOnline();
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<BookScene | null>(null);
   const [settings, update] = useSettings(id);
@@ -100,26 +104,31 @@ export default function Reader({ id }: { id: string }) {
   const [historyNote, setHistoryNote] = useState<Annotation | null>(null);
   const [note, setNote] = useState<NoteDraft | null>(null);
   const [returnTo, setReturnTo] = useState<number | null>(null);
-  const [remote, setRemote] = useState<{ page: number; device: string } | null>(null);
+  const [remote, setRemote] = useState<{ page: number } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [scrub, setScrub] = useState<number | null>(null);
   const seen = useRef("");
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const outbox = useRef<Outbox | null>(null);
   const [failed, setFailed] = useState(false);
+  const [unsafe, setUnsafe] = useState(false);
   const digest = useRef("");
   const position = useRef(1);
   const notes = useAnnotations(outbox);
   const { create, update: commit, step, snapshot } = notes;
 
   const settingsRef = useRef<Prefs>(settings);
-  const createRef = useRef(create);
+  const createMark = useCallback((mark: Parameters<typeof create>[0]) => {
+    const quote = store && !mark.data.quote && markQuote(mark, store.cachedWords(mark.page));
+    create(quote ? { ...mark, data: { ...mark.data, quote } } : mark);
+  }, [store, create]);
+  const createRef = useRef(createMark);
   const commitRef = useRef(commit);
   useEffect(() => {
     settingsRef.current = settings;
-    createRef.current = create;
+    createRef.current = createMark;
     commitRef.current = commit;
-  }, [settings, create, commit]);
+  }, [settings, createMark, commit]);
 
   /* ---------- загрузка книги и запуск сцены ---------- */
   useEffect(() => {
@@ -128,13 +137,13 @@ export default function Reader({ id }: { id: string }) {
     let engine: BookScene | null = null;
     (async () => {
       const [data, { queue, edits }] = await Promise.all([
-        getBook(id), createJournal(id, setFailed, stamp => { seen.current = stamp; }),
+        readSnapshot(id), createJournal(id, (failed, unsafe) => { setFailed(failed); setUnsafe(unsafe); }, stamp => { seen.current = stamp; }),
       ]);
       if (dead) return;
       outbox.current = queue;
       for (const edit of edits) {
         if (typeof edit.value === "number") data.book.lastPage = edit.value;
-        queue.add(edit);
+        queue.add(edit, true);
       }
       position.current = data.book.lastPage;
       let savedPin = 0;
@@ -144,7 +153,7 @@ export default function Reader({ id }: { id: string }) {
       setBook(data.book);
       seen.current = `${data.book.lastPage}|${data.book.lastDevice}`;
       const [bytes, { PageStore }, { BookScene }] = await Promise.all([
-        downloadBook(data.book, (p) => !dead && setLoad(p * 0.9)),
+        readFile(data.book, (p) => !dead && setLoad(p * 0.9)),
         import("@/lib/client/pageStore"),
         import("@/lib/three/BookScene"),
         ensureFonts(),
@@ -206,8 +215,8 @@ export default function Reader({ id }: { id: string }) {
       setStore(pages);
       setLoad(1);
       void bookOutline(doc).then((o) => !dead && setOutline(o));
-      if (!cloudCode() || !data.book.lastOpenedAt)
-        void patchBook(id, { lastOpenedAt: new Date().toISOString() }).catch(() => {});
+      if (!remoteLibrary() || !data.book.lastOpenedAt)
+        void patchBook(id, { lastOpenedAt: new Date().toISOString(), lastDevice: "opened" }).catch(() => {});
     })().catch((e) => !dead && setError((e as Error).message));
     return () => {
       dead = true;
@@ -257,17 +266,17 @@ export default function Reader({ id }: { id: string }) {
       timer = setTimeout(poll, ms);
     };
     const poll = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || (!navigator.onLine && remoteLibrary())) return;
       const request = ++sequence;
       const apply = snapshot();
       try {
-        const data = await getBook(id);
+        const data = await readSnapshot(id);
         if (stopped || request !== sequence) return;
         apply(data.annotations);
         const stamp = `${data.book.lastPage}|${data.book.lastDevice}`;
         if (stamp !== seen.current) {
           seen.current = stamp;
-          if (data.book.lastDevice && data.book.lastDevice !== deviceName()) setRemote({ page: data.book.lastPage, device: data.book.lastDevice });
+          if (data.book.lastDevice === "sync" && data.book.lastPage !== position.current) setRemote({ page: data.book.lastPage });
         }
       } catch {
         if (!stopped && request === sequence) schedule(5000);
@@ -287,10 +296,11 @@ export default function Reader({ id }: { id: string }) {
     void poll();
     const stop = watchCloud(id, poll, () => setToast(tr("Синхронизация прервана. Проверьте подключение.")));
     const interval = stop ? undefined : setInterval(poll, 5000);
-    const changed = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1") location.reload(); };
+    const changed = (e: StorageEvent) => { if (e.key === "bookworm.cloud.v1" || e.key === "folio.key") location.reload(); };
     window.addEventListener("storage", changed);
     document.addEventListener("visibilitychange", poll);
     window.addEventListener("focus", poll);
+    window.addEventListener("online", poll);
     return () => {
       stop?.();
       stopped = true;
@@ -300,13 +310,14 @@ export default function Reader({ id }: { id: string }) {
       window.removeEventListener("storage", changed);
       document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("focus", poll);
+      window.removeEventListener("online", poll);
     };
   }, [id, store, snapshot, tr]);
 
   useEffect(() => {
     if (!store || position.current === page) return;
     position.current = page;
-    outbox.current!.add({ key: "page", value: page });
+    outbox.current!.add({ key: "page", value: page, at: new Date().toISOString() });
   }, [page, store]);
 
   useEffect(() => {
@@ -314,7 +325,7 @@ export default function Reader({ id }: { id: string }) {
     const queue = outbox.current!;
     const retry = window.setInterval(queue.retry, 10000);
     const warn = (event: BeforeUnloadEvent) => {
-      if (queue.pending.size) event.preventDefault();
+      if (queue.unsafe || (queue.pending.size && (navigator.onLine || !crypto.subtle))) event.preventDefault();
     };
     window.addEventListener("online", queue.retry);
     window.addEventListener("beforeunload", warn);
@@ -379,8 +390,8 @@ export default function Reader({ id }: { id: string }) {
     setLeaving(true);
     setSide(null);
     setShowSettings(false);
-    if (scene.current) scene.current.close(() => router.push("/"));
-    else router.push("/");
+    if (scene.current) scene.current.close(() => navigate(router, "/"));
+    else navigate(router, "/");
   }, [router]);
 
   const zoomCycle = () => scene.current?.zoomBy(1.4);
@@ -522,7 +533,10 @@ export default function Reader({ id }: { id: string }) {
   );
   const messages = (
     <>
-      {failed && <div role="alert" className="glass absolute bottom-24 left-1/2 z-50 flex w-max max-w-[95%] -translate-x-1/2 items-center gap-3 rounded-xl p-3 text-sm">
+      {!online && remoteLibrary() && !unsafe ?
+        <p role="status" className="glass pointer-events-none absolute bottom-24 left-1/2 z-50 w-max max-w-[95%] -translate-x-1/2 rounded-xl p-3 text-sm">
+          {tr("Нет сети. После подключения правки отправятся автоматически.")}
+        </p> : failed && <div role="alert" className="glass absolute bottom-24 left-1/2 z-50 flex w-max max-w-[95%] -translate-x-1/2 items-center gap-3 rounded-xl p-3 text-sm">
         {tr("Есть несохранённые изменения. Можно выгрузить JSON в заметках.")}
         <button className="btn-gold" onClick={() => outbox.current?.retry()}>{tr("Повторить запись")}</button>
       </div>}
@@ -588,7 +602,7 @@ export default function Reader({ id }: { id: string }) {
           {error ? (
             <>
               <p className="max-w-md text-red-200">{tr(error)}</p>
-              <button className="btn-gold mt-5" onClick={() => router.push("/")}>
+              <button className="btn-gold mt-5" onClick={() => navigate(router, "/")}>
                 {tr("В библиотеку")}
               </button>
             </>
@@ -598,7 +612,7 @@ export default function Reader({ id }: { id: string }) {
               <div className="mt-6 h-px w-56 bg-white/15">
                 <div className="h-full bg-[#d8bc7a] transition-all duration-500" style={{ width: `${Math.max(5, load * 100)}%` }} />
               </div>
-              <button className="mt-8 cursor-pointer text-sm text-white/40 underline" onClick={() => router.push("/")}>
+              <button className="mt-8 cursor-pointer text-sm text-white/40 underline" onClick={() => navigate(router, "/")}>
                 {tr("Отмена")}
               </button>
             </>
@@ -705,7 +719,7 @@ export default function Reader({ id }: { id: string }) {
           {sheetOpen && (
             <SinglePage store={store} bookKey={book.sha256 || id} page={page} onPage={setPage}
               tools={{ tool, color: colors[tool], width, haptics: settings.haptics, marks: notes.list,
-                onCreate: create, onErase: aid => commit(aid, null), onNote: setNote }}
+                onCreate: createMark, onErase: aid => commit(aid, null), onNote: setNote }}
               toolbar={<>
                 {toolPalette && <div className="absolute bottom-16 z-10 min-[960px]:bottom-auto min-[960px]:top-16">{toolPalette}</div>}
                 <div className="flex items-center">{tools}</div>
@@ -810,7 +824,7 @@ export default function Reader({ id }: { id: string }) {
       {remote && (
         <div className="glass rise absolute left-1/2 top-16 z-40 flex w-[min(440px,94vw)] -translate-x-1/2 items-center gap-3 rounded-2xl p-3 text-sm">
           <span className="flex-1">
-            {tr("На устройстве «{0}» вы на стр. {1}", remote.device, remote.page)}
+            {tr("На другом устройстве вы на стр. {0}", remote.page)}
           </span>
           <button
             className="btn-gold !px-4 !py-1.5"

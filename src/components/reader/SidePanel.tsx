@@ -1,14 +1,42 @@
 "use client";
 
 import { useLanguage } from "@/lib/client/i18n";
-import { KIND } from "@/lib/client/markLabels";
+import { KIND, markQuote } from "@/lib/client/markLabels";
 import { History, Download, Pin, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
 import { findRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
 import type { Annotation } from "@/lib/types";
 
 export type SideTab = "toc" | "marks" | "notes" | "search";
+
+function Excerpt({ mark, store }: { mark: Annotation; store: PageStore }) {
+  const { tr } = useLanguage();
+  const preview = useRef<HTMLCanvasElement>(null);
+  const [quote, setQuote] = useState(() => markQuote(mark, store.cachedWords(mark.page)));
+  useEffect(() => {
+    const canvas = preview.current;
+    if (!canvas) return;
+    let stopped = false;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting)) return;
+      observer.disconnect();
+      void store.getWords(mark.page).then(words => {
+        if (stopped) return;
+        const text = markQuote(mark, words);
+        if (text) setQuote(text);
+        else return store.markPreview(mark, canvas);
+      }).catch(() => { if (!stopped) canvas.hidden = true; });
+    }, { rootMargin: "160px" });
+    observer.observe(canvas);
+    return () => { stopped = true; observer.disconnect(); };
+  }, [mark, store]);
+
+  if (quote) return <span className="line-clamp-3 break-words font-['PT_Serif'] text-sm leading-5" title={quote}>{quote}</span>;
+  if (mark.data.text) return null;
+  return <canvas ref={preview} width={240} height={48} aria-label={tr("Фрагмент страницы {0}", mark.page)}
+    className="max-h-32 w-full rounded-md object-contain object-left" />;
+}
 
 interface Result {
   page: number;
@@ -122,12 +150,13 @@ export default function SidePanel({
   const marks = annotations.filter((a) => a.type === "bookmark").sort((a, b) => a.page - b.page);
   const notes = annotations.filter((a) => a.type !== "bookmark").sort((a, b) => a.page - b.page);
 
-  const exportNotes = () => {
+  const exportNotes = async () => {
     const lines = [`# ${title}`, ""];
     for (const a of [...annotations].sort((x, y) => x.page - y.page)) {
-      if (a.type === "pen" || a.type === "pencil") continue;
+      const quote = a.data.quote || (a.type !== "note" && a.type !== "bookmark" && markQuote(a, await store.getWords(a.page)));
+      if (!quote && (a.type === "pen" || a.type === "pencil")) continue;
       lines.push(tr("## Стр. {0} — {1}", a.page, tr(KIND[a.type])));
-      if (a.data.quote) lines.push(`> ${a.data.quote}`);
+      if (quote) lines.push(`> ${quote}`);
       if (a.data.text || a.data.label) lines.push(a.data.text ?? a.data.label ?? "");
       lines.push("");
     }
@@ -252,11 +281,11 @@ export default function SidePanel({
               <div key={a.id} className="mb-2 flex gap-2 rounded-xl bg-white/5 p-2">
                 <span className="w-1 flex-none rounded-full" style={{ background: a.color }} />
                 <button className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => onJump(a.page, a.data.rects)}>
-                  <span className="text-xs text-white/40">
+                  <Excerpt key={a.revision ?? a.updatedAt} mark={a} store={store} />
+                  {a.data.text && <span className="block whitespace-pre-wrap font-['Caveat'] text-xl leading-6">{a.data.text}</span>}
+                  <span className="mt-1 block text-xs text-white/55">
                     {tr("стр.")} {a.page} · {tr(KIND[a.type])}
                   </span>
-                  {a.data.quote && <span className="line-clamp-3 block font-['PT_Serif'] text-sm italic">«{a.data.quote}»</span>}
-                  {a.data.text && <span className="block whitespace-pre-wrap font-['Caveat'] text-xl leading-6">{a.data.text}</span>}
                 </button>
                 {a.type === "note" && <button className="icon-btn !h-8 !w-8" aria-label={tr("История изменений")}
                   title={tr("История изменений")} onClick={() => onHistory(a)}><History size={16} /></button>}

@@ -1,5 +1,5 @@
 import type { BookMeta } from "../types";
-import { downloadBook, cloudCode, isStatic } from "./api";
+import { downloadBook } from "./api";
 import { openBook, type BookDocument } from "./books";
 import { makeCanvas } from "./textures";
 
@@ -42,8 +42,6 @@ export async function rememberCover(id: string, doc: BookDocument) {
 
 export async function shelfCover(book: BookMeta) {
   if (previews.has(book.id)) return previews.get(book.id);
-  // Do not fetch a remote book just to display its cover. Opening it populates the cache.
-  if (!isStatic || cloudCode()) return;
   const doc = await openBook(await downloadBook(book, () => {}));
   try { return await rememberCover(book.id, doc); }
   finally { await doc.pdf?.loadingTask.destroy(); }

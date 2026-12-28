@@ -2,8 +2,8 @@
 
 import { translate as tr } from "@/lib/client/i18n";
 import type { WriteAction, NoteVersion } from "./conflicts";
-import { Annotation, BookMeta, CHUNK_SIZE } from "@/lib/types";
-import type { Settings } from "./settings";
+import type { Annotation, BookMeta } from "@/lib/types";
+import { isHash, syncMark, projectProgress, type Reading, type Progress } from "./reading";
 
 const KEY = "folio.key";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -30,27 +30,6 @@ export function libraryKey() {
 export const setLibraryKey = (k: string) => localStorage.setItem(KEY, k);
 export const formatKey = (k: string) => k.match(/.{1,4}/g)?.join("-") ?? k;
 
-export function deviceName() {
-  const ua = navigator.userAgent;
-  const os = /iPhone/.test(ua)
-    ? "iPhone"
-    : /iPad/.test(ua)
-      ? "iPad"
-      : /Android/.test(ua)
-        ? "Android"
-        : /Mac/.test(ua)
-          ? "Mac"
-          : /Windows/.test(ua)
-            ? "Windows"
-            : "Linux";
-  let id = localStorage.getItem("folio.device");
-  if (!id) {
-    id = generateKey().slice(0, 3);
-    localStorage.setItem("folio.device", id);
-  }
-  return `${os} · ${id}`;
-}
-
 async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -70,54 +49,30 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export const listBooks = () => call<{ books: BookMeta[] }>("/api/books").then((r) => r.books);
-
-export const getBook = (id: string) =>
-  call<{ book: BookMeta; annotations: Annotation[] }>(`/api/books/${id}`);
-
-export const patchBook = (id: string, patch: Record<string, unknown>) =>
-  call<{ book: BookMeta }>(`/api/books/${id}`, { ...json("PATCH", patch), keepalive: true });
-
-export const deleteBook = (id: string) => call(`/api/books/${id}`, { method: "DELETE" });
-
-export const annotationHistory = (bookId: string, aid: string) =>
-  call<NoteVersion[]>(`/api/books/${bookId}/annotations?aid=${encodeURIComponent(aid)}`);
-
-export const importVersion = (id: string, key: string, snapshot: NoteVersion) =>
-  call(`/api/books/${id}/annotations`, json("POST", { key, snapshot }));
-
-export const saveAnnotation = (bookId: string, a: Annotation, bases?: string[], restore = false) =>
-  call<{ action: WriteAction }>(`/api/books/${bookId}/annotations`, json("PUT", { ...a, bases, restore }))
+const path = (hash: string) => {
+  if (!isHash(hash)) throw new Error("Invalid SHA-256");
+  return "/api/books/" + hash;
+};
+export const ensure = async (sha256: string) => {
+  if (!isHash(sha256)) throw new Error("Invalid SHA-256");
+  await call("/api/books", json("POST", { sha256 }));
+};
+export const getReading = (hash: string) => call<Reading>(path(hash));
+export const saveProgress = (hash: string, progress: Progress) =>
+  call(path(hash), json("PATCH", projectProgress(progress)));
+export const annotationHistory = (hash: string, aid: string) =>
+  call<NoteVersion[]>(path(hash) + "/annotations?aid=" + encodeURIComponent(aid));
+export const importVersion = (hash: string, key: string, snapshot: NoteVersion) =>
+  call(path(hash) + "/annotations", json("POST", { key, snapshot: syncMark(snapshot) }));
+export const saveAnnotation = (hash: string, a: Annotation, bases?: string[], restore = false) =>
+  call<{ action: WriteAction }>(path(hash) + "/annotations", json("PUT", { ...syncMark(a), bases, restore }))
     .then(result => result.action);
 
-export const loadSettings = () =>
-  call<{ settings: Partial<Settings> | null }>("/api/settings").then((r) => r.settings);
-
-export const storeSettings = (s: Settings) => call("/api/settings", json("PUT", s));
-
-export async function uploadBook(
-  file: Blob,
-  meta: Pick<BookMeta, "title" | "author" | "pageCount" | "color" | "shelf" | "sha256">,
-  onProgress: (p: number) => void,
-) {
-  const { book } = await call<{ book: BookMeta }>("/api/books", json("POST", { ...meta, size: file.size }));
-  try {
-    for (let i = 0; i < book.chunkCount; i++) {
-      await call(`/api/books/${book.id}/chunks/${i}`, {
-        method: "PUT",
-        body: file.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE),
-      });
-      onProgress((i + 1) / book.chunkCount);
-    }
-    await patchBook(book.id, { ready: true });
-  } catch (e) {
-    await deleteBook(book.id).catch(() => {});
-    throw e;
-  }
-  return book;
-}
-
-export async function downloadBook(book: BookMeta, onProgress: (p: number) => void) {
+// Old SQL installations can still export previously uploaded originals.
+export const legacyBooks = () => call<{ books: BookMeta[] }>("/api/books").then(r => r.books);
+export const removeLegacy = (book: BookMeta) =>
+  call("/api/books/" + book.id, json("DELETE", { sha256: book.sha256 }));
+export async function legacyFile(book: BookMeta) {
   const data = new Uint8Array(book.size);
   let offset = 0;
   for (let i = 0; i < book.chunkCount; i++) {
@@ -128,7 +83,12 @@ export async function downloadBook(book: BookMeta, onProgress: (p: number) => vo
     const part = new Uint8Array(await res.arrayBuffer());
     data.set(part, offset);
     offset += part.length;
-    onProgress((i + 1) / book.chunkCount);
   }
+  if (offset !== book.size) throw new Error("Invalid size");
   return data;
 }
+
+export const legacyMarks = (id: string) =>
+  call<Reading>("/api/books/" + id).then(r => r.annotations);
+export const legacyHistory = (id: string, aid: string) =>
+  call<NoteVersion[]>("/api/books/" + id + "/annotations?aid=" + encodeURIComponent(aid));

@@ -1,7 +1,6 @@
 import { newRevision, resolveWrite, type NoteVersion } from "./conflicts";
 import { openDB, type DBSchema } from "idb";
 import type { Annotation, BookMeta } from "../types";
-import type { Settings } from "./settings";
 
 interface Library extends DBSchema {
   books: { key: string; value: BookMeta };
@@ -83,10 +82,6 @@ export async function saveAnnotation(id: string, mark: Annotation, bases?: strin
   await tx.done;
   return action;
 }
-
-// useSettings already persists preferences in localStorage.
-export const loadSettings = async (): Promise<Partial<Settings> | null> => null;
-export const storeSettings = async () => {};
 
 export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
   progress: (p: number) => void) {

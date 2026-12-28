@@ -7,3 +7,4 @@ next-env.d.ts
 site/public/
 site/out/
 public/pdfjs/
+public/sw.js

@@ -41,7 +41,7 @@ Follow a 189-page physics textbook from import to the next reading session. The 
 
 - Browse the shelf with the arrow keys, scroll wheel or a swipe. Select a spine to bring the book forward, then click its cover or press **Enter** to open it. Switch to **List view** to scan titles and reading progress.
 - Click the lamp or pull its brass chain to switch between warm light and a cool evening scene. On narrow screens, use the lamp button in the toolbar. The browser remembers your choice.
-- Bookworm uses the original cover when available and creates a cloth binding with gold lettering otherwise. Cloud books show their original covers after you open them in the current session.
+- Bookworm uses the original cover when available and creates a cloth binding with gold lettering otherwise.
 - The shelf respects your system’s reduced motion preference and stops rendering when idle.
 
 ## Supported formats
@@ -161,7 +161,7 @@ After jumping from a search result, contents entry or internal PDF link, use **B
 
 ## Back up and restore reading progress
 
-Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and archived Firestore books. An archive retains the file and still uses cloud storage.
+Open **All annotations** (Все пометки) on the shelf to search across books by title, author, quote or note. Click a result to open its page. **Trash** (Корзина) lets you restore deleted annotations and locally archived books.
 
 ### Note history and conflicts
 
@@ -172,13 +172,23 @@ Select the clock icon beside a note in **Notes**, **All annotations** or **Trash
 - A late edit to a deleted note appears as a draft under **All annotations → Trash → Version history**. Restore it explicitly to put it back on the page.
 - History follows the storage backend. Firestore history uses the existing encrypted revisions. Browser and SQL history start with the first saved change after this update. JSON exports contain current annotations including deleted ones. Earlier revisions and drafts stay in the source library.
 
+### Install Bookworm and read offline
+
+Open the production build on HTTPS or localhost. In **About** on the shelf, wait for **Bookworm is ready for offline use**. Choose **Install Bookworm** where offered, or use the browser’s install menu. In Safari on iPhone or iPad, choose **Share → Add to Home Screen**. Check readiness in the installed app before disconnecting.
+
+Every imported book is stored on this device and opens offline. Reading progress and annotation edits sync when you reconnect with Bookworm open or next launch it online. Accessing synced version history needs a connection.
+
 ### Full library backup
 
-Use **Library backup** (Копия библиотеки) in the shelf toolbar on HTTPS or localhost. This includes every shelf in the current library, even when a filter is active. Back up the browser and cloud libraries separately if you use both.
+The backup dialog shows estimated browser storage usage and remaining quota for the site. **Request persistent storage** asks the browser to protect local data from automatic removal under storage pressure. Browsers can decline. Clearing site data manually still deletes local content, including offline copies and pending edits.
+
+The shelf reminds you to back up a nonempty library until you export an archive, then every 30 days. Dismiss a reminder to snooze it for seven days. The date records the last archive download started in this browser for this library. Confirm that the file was saved.
+
+Use **Library backup** (Копия библиотеки) in the shelf toolbar on HTTPS or localhost. This includes every shelf on this device in the current profile, even when a filter is active. Back up each device that holds unique files.
 
 1. Choose **Back up**, enter a password of at least eight characters twice and select **Download archive**. Keep the resulting `.bookworm` file and the password separately. There is no password recovery.
 2. In the destination library choose **Restore**, select the archive and enter its password. **Verify archive** checks the complete file before any library changes. Review the book and annotation counts and decide whether to apply the saved settings.
-3. Choose **Restore library**. New books recover their original files, shelves, titles, authors, binding colors, progress, bookmarks, drawings, notes, deleted marks and saved history. The settings option restores shared preferences, shelf lighting and new books’ reading and focus settings. Server libraries return archived books to the shelf.
+3. Choose **Restore library**. New books recover their original files, shelves, titles, authors, binding colors, progress, bookmarks, drawings, notes, deleted marks and saved history. The settings option restores shared preferences, shelf lighting and new books’ reading and focus settings.
 
 Matching files keep their current metadata, progress and edits. Restore adds missing annotations and history, counts conflicting marks and leaves the current versions in place. If storage or connectivity runs out, completed books remain available. Run restore again to finish. Allow space for the archive and keep the tab open. Each book can have up to 64 MiB of archive metadata, including its annotations and history.
 
@@ -193,41 +203,37 @@ For one open book, use **Contents and notes → Notes** (Оглавление и
 3. Add the book on the destination device. Choose **Load JSON** (Загрузить JSON) under **All annotations** or in the open book. Bookworm checks the SHA-256 digest of the original bytes and the page count. A renamed file works. Only the shelf offers a manual exception when one different file has the same title, author and page count. Review it carefully because highlights can shift.
 4. Review the counts and confirm. Existing marks with conflicting IDs are kept. Repeating an import from the same backup skips marks already present. Deleted entries cannot erase matching live notes. Schema 2 includes a checksum for accidental corruption, stable annotation IDs, timestamps and text around new selections. Older version 1 exports receive structural validation only.
 
-Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. On a plain HTTP server without Web Crypto, retries only work while the reader is open.
+Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. Without Web Crypto the reader uses local browser storage only.
 
-Pending changes are recorded in this browser's IndexedDB, separately for each book and library. Cloud and server journals are encrypted. Failed writes retry while the reader is open, when connectivity returns and when you reopen the book. Use **Retry save** for an immediate retry. If the warning persists, export JSON before leaving. Clearing site data also removes pending changes. Cloud books still require a connection to open.
+Pending changes are recorded in this browser's IndexedDB, separately for each book and library. Cloud and server journals are encrypted. Failed writes retry while the reader is open, when connectivity returns and when you reopen the book. Use **Retry save** for an immediate retry. If the warning persists, export JSON before leaving. Clearing site data also removes pending changes.
 
 ## Sync across devices
 
-On [GitHub Pages](https://resarytrew.github.io/bookworm/), open **Sync devices** (Синхронизация) (the devices icon at the top of the shelf).
+**Original files always stay on the device where you add them.** Bookworm computes SHA-256 locally and syncs the digest, reading position and timestamp, annotations (including bookmarks, drawings and note history). Titles, authors, filenames, covers, shelves, settings, device names and automatically extracted excerpts stay local. A file hash can identify an edition to someone with the same file.
 
-1. On the first device, check **Copy books and annotations** to include existing local books, progress and annotations. Choose **Create cloud library**.
-2. Save your private library code in a password manager. On another device, paste it into **Code from another device** and choose **Connect library**. Alternatively, open the personal link and confirm the connection.
-3. Add books, bookmarks, notes and highlights on either device. A reader that is already open offers to jump to a new reading position. New sessions resume at the saved page.
+1. On GitHub Pages, open **Sync devices** and create a library. To include existing books, check **Link books in this browser**. It copies files into the linked profile on this device and syncs reading data. On the server edition, open **Sync devices** to see your code.
+2. Enter the same private code on the other device. Keep the code safe. It grants access to reading data and cannot be recovered.
+3. Add the same file there. Its name can be different. Bookworm matches the contents and restores marks and progress. Different file contents, even another edition with the same title, get a separate reading record.
 
-The cloud shelf is separate from the browser shelf. Import copies missing book IDs and retains the originals. Disconnecting returns to the local shelf. Deleting a cloud book removes it for every connected device. Display preferences stay local.
+Removing a book on one device leaves synced reading data intact. Add the file again to reconnect it. Disconnecting on GitHub Pages returns to the local profile. To reopen a linked profile you need its code. Keep your originals or encrypted backups outside browser storage.
 
-**Keep the code and personal link private.** Both grant full access, including deletion. The browser stores the code on connected devices. There is no account recovery. The browser encrypts files, metadata and annotations with AES-GCM before sending them to Firestore. The database uses an unlisted library address derived from the code. Cloud mode requires internet access and is subject to shared [Firestore quotas](https://firebase.google.com/docs/firestore/quotas). Keep independent backups.
+### Move files from an older installation
+
+After updating the server or Firestore rules, open **Sync devices → Books from an earlier version → Transfer to this device**. The reader verifies each local copy by SHA-256 and links the old reading data. Save an independent backup. Choose **Remove verified files from the cloud** and confirm to delete the old remote files. Other devices must then supply the originals locally. Updates do not automatically delete pre-existing remote data or backups.
 
 ## Where your books live
 
-| Edition | Storage | Scope |
+| Edition | Book files | Reading data |
 | --- | --- | --- |
-| [GitHub Pages](https://resarytrew.github.io/bookworm/) | IndexedDB for books and annotations, local storage for preferences | Current browser profile |
-| GitHub Pages with sync enabled | Encrypted Firestore documents | Devices connected by private code |
-| Local development | PGlite in `.folio-db/` by default | Local Next.js server |
-| Self-hosted server | PostgreSQL via `DATABASE_URL` | Devices linked with the same library code |
-
-By default the hosted reader keeps books in the browser. Cloud storage is opt-in. Keep the original files. Clearing site data, using a temporary profile, or running out of browser storage can remove local books.
+| GitHub Pages, default | IndexedDB | This browser only |
+| GitHub Pages with sync | Encrypted IndexedDB on each device | SHA-256 keys in Firestore with AES-GCM encrypted progress and annotations |
+| Local development | IndexedDB | PGlite in `.folio-db/` by default |
+| Self-hosted server | IndexedDB | PostgreSQL via `DATABASE_URL` |
 
 ## Roadmap
 
-These four improvements are planned. Protecting local libraries is the first priority.
-
-1. **Protect your library.** Show how much browser storage the library uses and how much space remains. Offer a persistent storage request where supported, and warn readers that clearing site data can erase local books. Show the date of the last [full library backup](#full-library-backup) and remind readers when it’s time to make another.
-2. **Read offline.** Make Bookworm installable as a progressive web app (PWA) that opens without an internet connection. Let readers download selected cloud books and automatically sync progress and annotations when they reconnect.
-3. **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
-4. **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
+1. **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
+2. **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
 
@@ -245,9 +251,11 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Check page geometry, sheet counts, drag gestures, annotations, JSON round trips, conflicts and translations |
-| `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, failed imports, concurrent changes and recovery on a local emulator |
+| `firebase emulators:exec --only firestore --project demo-bookworm "node --import tsx tests/cloud.cts"` | Exercise encrypted sync with two clients, blocked file writes, concurrent changes and recovery on a local emulator |
 | `npm run typecheck` | Check TypeScript types |
 | `npm run build:pages` | Export the static reader to `site/out/` |
+| `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
+| `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/history.mjs` | Check history and recovery in Chrome after building Pages. Use `firebase emulators:exec --only firestore --project demo-bookworm "node tests/history.mjs"` to include two isolated browsers with local Firestore. |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
@@ -261,13 +269,13 @@ For a fork, choose **Settings → Pages → GitHub Actions**. The workflow deriv
 
 ### Hosting your own sync service
 
-For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. Deploy the new rules before updating clients. Edits to existing marks require write access to encrypted history records. Concurrent edits keep both versions, and a stale deletion cannot overwrite a newer edit. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
+For a separate deployment, register a Firebase web app, create a Firestore database and replace `src/lib/client/firebase-config.json` with your public web configuration. Never include service account credentials. Deploy the rules and index exemptions with `firebase deploy --only firestore --project YOUR_PROJECT_ID`. Deploy the new rules before updating clients. The rules block writes to legacy book and chunk paths and allow migration from old libraries. The new reading records use SHA-256 keys. Edits to existing marks require write access to encrypted history records. Concurrent edits keep both versions, and a stale deletion cannot overwrite a newer edit. The Pages workflow deploys the web app only. Monitor usage because code-based access does not restrict who can create a new library.
 
 ## Architecture
 
 The [book loader](src/lib/client/books.ts) opens the original file on import and whenever you return to a book. [PDF.js](https://mozilla.github.io/pdf.js/) supplies PDF pages and text coordinates. The [page layout engine](src/lib/client/flow.ts) paginates EPUB, FB2 and TXT content and fits CBZ images to the page. All five formats share the [page store](src/lib/client/pageStore.ts) and [Three.js scene](src/lib/three/).
 
-The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or the [encrypted cloud library](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
+The [React reader](src/components/reader/) shares the same tools across both editions. The [static entry points](site/app/) use [IndexedDB](src/lib/client/browser.ts) or [encrypted device storage](src/lib/client/offlineBooks.ts) with [Firestore sync](src/lib/client/vault.ts), while the [server routes](src/app/api/) use Drizzle and PostgreSQL.
 
 ## License and credits
 

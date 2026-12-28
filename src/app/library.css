@@ -430,3 +430,28 @@
     animation: none !important;
   }
 }
+
+.backup-reminder {
+  position: absolute;
+  z-index: 15;
+  right: 16px;
+  top: 62px;
+}
+.library-room:is([data-dim=true], [data-case=true]) .backup-reminder {
+  position: relative;
+  align-self: center;
+  inset: auto;
+  margin-bottom: 6px;
+}
+@media (max-width: 960px), (max-height: 680px) {
+  .backup-reminder {
+    position: relative;
+    align-self: center;
+    top: auto;
+    right: auto;
+    margin-bottom: 6px;
+  }
+  .library-room:has(.backup-reminder) > .contents > .shelf-caption {
+    top: max(12%, 98px);
+  }
+}
