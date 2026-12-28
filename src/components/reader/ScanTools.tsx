@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/client/i18n";
-import { ScanReader } from "@/lib/client/ocr";
+import { scanConcurrency, ScanReader } from "@/lib/client/ocr";
 import type { PageStore } from "@/lib/client/pageStore";
 
 const button = "cursor-pointer rounded-xl bg-white/10 px-3 py-2 hover:bg-white/20";
@@ -73,25 +73,29 @@ export default function ScanTools({ store, pages, refresh }: {
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    const reader = new ScanReader();
-    signal.addEventListener("abort", () => reader.close(), { once: true });
     const count = all ? store.count : pages.length;
-    let found = 0;
+    const readers = Array.from({ length: Math.min(count, scanConcurrency()) }, () => new ScanReader());
+    signal.addEventListener("abort", () => readers.forEach(reader => reader.close()), { once: true });
+    let next = 0, completed = 0, found = 0;
     setStatus("");
+    setProgress(tr("Распознавание · {0} из {1}", completed, count));
     try {
-      for (let i = 0; i < count; i++) {
-        const n = all ? i + 1 : pages[i];
-        setProgress(tr("Распознавание · {0} из {1}", i + 1, count));
-        const words = await store.recognize(n, reader, signal);
-        if (signal.aborted) return;
-        if (words.length) found++;
-      }
+      await Promise.all(readers.map(async reader => {
+        while (!signal.aborted && next < count) {
+          const index = next++;
+          const words = await store.recognize(all ? index + 1 : pages[index], reader, signal);
+          if (signal.aborted) return;
+          if (words.length) found++;
+          setProgress(tr("Распознавание · {0} из {1}", ++completed, count));
+        }
+      }));
+      if (signal.aborted) return;
       setStatus(found ? tr("Страниц с текстом: {0} из {1}", found, count) : tr("Текст не распознан."));
     } catch {
       if (!signal.aborted) setStatus(tr("Ошибка распознавания. Повторите попытку."));
     } finally {
       if (!signal.aborted) {
-        reader.close();
+        controller.abort();
         active.current = null;
         setProgress("");
         refresh();
@@ -102,7 +106,10 @@ export default function ScanTools({ store, pages, refresh }: {
   return (
     <section className="mb-3 rounded-2xl bg-white/5 p-3 text-xs">
       <h3 className="mb-1 text-sm font-semibold">{tr("Распознать сканы")}</h3>
-      <p className="mb-2 text-white/65">{tr("Русский и английский · На устройстве. Текст доступен до закрытия книги.")}</p>
+      <p className="mb-2 text-white/65">{tr("Русский и английский · Сохранено на устройстве: {0} стр.", store.savedCount)}</p>
+      {store.saveFailed && <p role="alert" className="mb-2 text-amber-300">
+        {tr("Не все страницы сохранены. Проверьте свободное место и повторите попытку.")}
+      </p>}
       <div className="flex flex-wrap gap-2">
         {progress ? <button className={button} onClick={() => {
           active.current?.abort();

@@ -63,6 +63,9 @@ export function watchCloud(id: string | null, refresh: () => void, error: () => 
   return () => { stopped = true; stop?.(); };
 }
 
+export const openScanCache = async (id: string, hash: string) =>
+  remoteLibrary() ? (await openDevice()).scanCache(id, hash) : local.scanCache(id, hash);
+
 export const listBooks = async () => remoteLibrary() ? (await openDevice()).list() : local.listBooks();
 export const deleteBook = async (id: string) =>
   remoteLibrary() ? (await openDevice()).remove(id) : local.deleteBook(id);

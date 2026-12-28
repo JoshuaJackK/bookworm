@@ -20,23 +20,21 @@ export class ScanReader {
   async read(canvas: HTMLCanvasElement, signal: AbortSignal) {
     const worker = await (this.worker ??= start());
     signal.throwIfAborted();
-    const { data } = await worker.recognize(canvas, {}, { blocks: true });
+    // TSV omits per-character alternatives and nested layout objects.
+    const { data } = await worker.recognize(canvas, {}, { text: false, tsv: true });
+    if (data.tsv == null) throw new Error("Missing OCR output");
     const words: Word[] = [];
     let line = 0;
-    for (const block of data.blocks ?? []) {
-      for (const paragraph of block.paragraphs) {
-        for (const row of paragraph.lines) {
-          line++;
-          for (const word of row.words) {
-            const { x0, y0, x1, y1 } = word.bbox;
-            const t = word.text.trim();
-            if (t && x1 > x0 && y1 > y0) words.push({
-              t, line, x: x0 / canvas.width, y: y0 / canvas.height,
-              w: (x1 - x0) / canvas.width, h: (y1 - y0) / canvas.height,
-            });
-          }
-        }
-      }
+    for (const row of data.tsv.split("\n")) {
+      if (row.startsWith("4\t")) line++;
+      if (!row.startsWith("5\t")) continue;
+      const fields = row.split("\t");
+      const [x, y, width, height] = fields.slice(6, 10).map(Number);
+      const t = fields[11]?.trim();
+      if (t && width > 0 && height > 0) words.push({
+        t, line, x: x / canvas.width, y: y / canvas.height,
+        w: width / canvas.width, h: height / canvas.height,
+      });
     }
     return words;
   }
@@ -44,4 +42,13 @@ export class ScanReader {
   close() {
     void this.worker?.then(worker => worker.terminate(), () => {});
   }
+}
+
+// Leave room for PDF rendering and the 3D reader. Each worker owns two
+// language models and its own WebAssembly heap.
+export function scanConcurrency() {
+  const cores = navigator.hardwareConcurrency || 2;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (cores < 4 || (memory && memory <= 4)) return 1;
+  return cores >= 8 && memory && memory >= 8 ? 3 : 2;
 }

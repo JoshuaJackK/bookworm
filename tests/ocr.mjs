@@ -9,16 +9,18 @@ const base = "http://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
 
-async function check(name, buffer) {
+async function check(name, buffer, count = 1) {
   console.log("Checking", name);
   const page = await browser.newPage({ reducedMotion: "reduce", deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 }, permissions: ["clipboard-read", "clipboard-write"] });
   page.setDefaultTimeout(90000);
   const errors = [];
+  let workers = 0;
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/*", async route => {
     const url = route.request().url().split("?")[0];
     if (!url.startsWith(base)) return route.abort();
     const path = url.slice(base.length) + (url.endsWith("/") ? "index.html" : "");
+    if (path === "ocr/worker.min.js") workers++;
     const body = await readFile("site/out/" + path).catch(() => null);
     if (!body) return route.fulfill({ status: 404 });
     return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
@@ -34,9 +36,23 @@ async function check(name, buffer) {
   await page.getByText("Совпадений нет.").waitFor();
   await page.getByText("Вся книга", { exact: true }).click();
   await page.getByText("Страниц с текстом:", { exact: false }).waitFor();
-  await page.locator("aside mark").filter({ hasText: /библиотека/i }).waitFor();
+  await page.getByText(`Сохранено на устройстве: ${count} стр.`).waitFor();
+  const matches = page.locator("aside mark").filter({ hasText: /библиотека/i });
+  await matches.first().waitFor();
+  assert.equal(await matches.count(), count);
+  assert.ok(workers > 0);
+  const started = workers;
+  // Reopening must restore search and selection without loading Tesseract.
+  await page.reload();
+  await page.getByLabel("Поиск", { exact: true }).click();
+  await page.getByText(`Сохранено на устройстве: ${count} стр.`).waitFor();
   await search.fill("library");
-  await page.locator("aside mark").filter({ hasText: /library/i }).waitFor();
+  const restored = page.locator("aside mark").filter({ hasText: /library/i });
+  await restored.first().waitFor();
+  assert.equal(await restored.count(), count);
+  await page.getByText("Вся книга", { exact: true }).click();
+  await page.getByText(`Страниц с текстом: ${count} из ${count}`).waitFor();
+  assert.equal(workers, started);
   await page.getByText("Текст скана · стр. 1").click();
   const copy = page.getByText("Копировать", { exact: true });
   await copy.click();
@@ -72,7 +88,8 @@ try {
   await source.setContent(`<body style="margin:0"><img width="900" src="${image}"></body>`);
   const pdf = await source.pdf({ width: "900px", height: "1200px" });
   await source.close();
-  await check("Scan.cbz", Buffer.from(zipSync({ "1.png": Buffer.from(image.split(",")[1], "base64") })));
+  const png = Buffer.from(image.split(",")[1], "base64");
+  await check("Scan.cbz", Buffer.from(zipSync({ "1.png": png, "2.png": png, "3.png": png })), 3);
   await check("Scan.pdf", pdf);
 } finally {
   await browser.close();

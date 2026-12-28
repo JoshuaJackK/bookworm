@@ -165,7 +165,7 @@ export default function Reader({ id }: { id: string }) {
       const doc = await openBook(bytes);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
-      await pages.init();
+      await pages.init(data.book.id, digest.current);
       await pages.getWords(data.book.lastPage);
       if (dead || !host.current) return;
       const cover = await rememberCover(data.book.id, doc);

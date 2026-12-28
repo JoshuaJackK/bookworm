@@ -1,3 +1,4 @@
+import { scanRange, type ScanCache } from "./scanCache";
 import { openDB, type DBSchema } from "idb";
 import type { BookMeta, Annotation } from "../types";
 import { fingerprint } from "./backup";
@@ -7,7 +8,10 @@ import { deviceScope, libraryScope, storageId } from "./storage";
 export type Snapshot = { book: BookMeta; annotations: Annotation[] };
 type Box = { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer };
 type Store = { key: [string, string]; value: Box };
-interface Copies extends DBSchema { snapshots: Store; files: Store }
+interface Copies extends DBSchema {
+  snapshots: Store;
+  files: { key: Store["key"] | [string, string, string, number]; value: Box };
+}
 const connect = () => openDB<Copies>("bookworm-offline", 1, {
   upgrade(db) {
     db.createObjectStore("snapshots");
@@ -76,7 +80,7 @@ export async function openDevice() {
   async function remove(id: string) {
     const tx = db.transaction(["snapshots", "files"], "readwrite");
     await Promise.all([tx.objectStore("snapshots").delete(address(id)),
-      tx.objectStore("files").delete(address(id)), tx.done]);
+      tx.objectStore("files").delete(address(id)), tx.objectStore("files").delete(scanRange(address(id))), tx.done]);
   }
   async function file(book: BookMeta) {
     const box = await db.get("files", address(book.id));
@@ -86,5 +90,24 @@ export async function openDevice() {
       throw new Error(tr("Файл книги повреждён."));
     return bytes;
   }
-  return { get, list, remove, file, save, scope };
+  async function scanCache(id: string, hash: string): Promise<ScanCache> {
+    const keys = await db.getAllKeys("files", scanRange([prefix, id, hash]));
+    const path = (page: number) => "ocr/" + id + "/" + hash + "/" + page;
+    return {
+      pages: new Set(keys.flatMap(key => key.length === 4 ? [key[3]] : [])),
+      async load(page) {
+        const box = await db.get("files", [prefix, id, hash, page]);
+        if (box) return new TextDecoder().decode(await unseal(path(page), box));
+      },
+      async save(page, json) {
+        const box = await seal(path(page), encoder.encode(json));
+        if (scope !== libraryScope()) throw new Error("Library changed");
+        const tx = db.transaction("files", "readwrite");
+        if (await tx.store.getKey(address(id))) {
+          await Promise.all([tx.store.put(box, [prefix, id, hash, page]), tx.done]);
+        }
+      },
+    };
+  }
+  return { get, list, remove, file, save, scope, scanCache };
 }

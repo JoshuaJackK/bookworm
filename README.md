@@ -142,11 +142,11 @@ Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The
 
 ## Reading scans
 
-In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Keep the panel open while it works. Stopping or closing the panel keeps completed pages searchable until you close the book.
+In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Keep the panel open while it works. Each completed page is saved locally. After stopping or closing the book, reopen it in the same browser to search or copy saved text immediately. Choose **Entire book** again to process any remaining scans.
 
 Use the highlighter or underline tool on the original page. For copying, open **Scanned text** in Search and drag over the words on the scan. **Copy** copies the selection or the full page if nothing is selected. Check the result against the image, especially for low contrast, handwriting and columns.
 
-Tesseract.js runs in a browser worker with bundled Russian and English models. The offline installation includes about 18 MB of OCR resources before transfer compression. Recognition leaves the file unchanged and keeps the extracted layer in memory on this device.
+Tesseract.js uses up to three parallel browser workers with bundled Russian and English models, depending on device resources. The offline installation includes about 18 MB of OCR resources before transfer compression. Recognition leaves the file unchanged. The text layer stays in IndexedDB on this device and is removed when you delete the book or clear site data. It is excluded from sync and backups. If storage fills up, the reader warns you and keeps unsaved results in memory until you close the book.
 
 Open **Settings → Reading → Enhance scans** (Настройки → Чтение → Улучшить сканы). Choose a paper swatch or use **Scan background** for a custom color. **Use paper color** returns to the selected swatch. Start at 120% contrast and raise it for faint print. A dark background switches to light ink.
 
@@ -355,7 +355,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
-| `node tests/ocr.mjs` | After building Pages, check bilingual search and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
+| `node tests/ocr.mjs` | After building Pages, check bilingual search, saved pages after reload and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |
 | `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |

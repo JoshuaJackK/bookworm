@@ -1,10 +1,11 @@
+import { scanRange, type ScanCache } from "./scanCache";
 import { newRevision, resolveWrite, type NoteVersion } from "./conflicts";
 import { openDB, type DBSchema } from "idb";
 import type { Annotation, BookMeta, Classification } from "../types";
 
 interface Library extends DBSchema {
   books: { key: string; value: BookMeta };
-  files: { key: string; value: Blob };
+  files: { key: string | [string, string, number]; value: Blob };
   history: { key: [string, string, string]; value: NoteVersion };
   marks: { key: [string, string]; value: Annotation };
 }
@@ -51,7 +52,7 @@ export async function patchBook(id: string, patch: Record<string, unknown>) {
 
 export async function deleteBook(id: string) {
   const tx = (await library()).transaction(["books", "files", "marks", "history"], "readwrite");
-  await Promise.all([tx.objectStore("files").delete(id), tx.objectStore("books").delete(id),
+  await Promise.all([tx.objectStore("files").delete(id), tx.objectStore("files").delete(scanRange([id])), tx.objectStore("books").delete(id),
     tx.objectStore("history").delete(range(id)), tx.objectStore("marks").delete(range(id)), tx.done]);
 }
 export async function annotationHistory(id: string, aid: string) {
@@ -100,4 +101,21 @@ export async function downloadBook(book: BookMeta, progress: (p: number) => void
   const bytes = new Uint8Array(await file.arrayBuffer());
   progress(1);
   return bytes;
+}
+
+export async function scanCache(id: string, hash: string): Promise<ScanCache> {
+  const db = await library();
+  const keys = await db.getAllKeys("files", scanRange([id, hash]));
+  return {
+    pages: new Set(keys.flatMap(key => typeof key === "string" ? [] : [key[2]])),
+    async load(page) {
+      return (await db.get("files", [id, hash, page]))?.text();
+    },
+    async save(page, json) {
+      const tx = db.transaction("files", "readwrite");
+      if (await tx.store.getKey(id)) {
+        await Promise.all([tx.store.put(new Blob([json]), [id, hash, page]), tx.done]);
+      }
+    },
+  };
 }
