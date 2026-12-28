@@ -9,11 +9,16 @@ import { RotateCode } from "./RotateCode";
 import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
 
-export default function SyncDialog({ incoming, onClose }: { incoming: string; onClose: () => void }) {
+export type SyncDialogProps = {
+  input: string;
+  setInput: (value: string) => void;
+  onClose: () => void;
+};
+
+export default function SyncDialog({ input, setInput, onClose }: SyncDialogProps) {
   const { tr } = useLanguage();
   const [key, setKey] = useState(libraryKey);
   const [busy, setBusy] = useState(false);
-  const [input, setInput] = useState(incoming);
   const [copied, setCopied] = useState("");
   const [error, setError] = useState("");
 

@@ -101,8 +101,9 @@ try {
     await closePanel(a);
     await click(b, "Синхронизация");
     await b.getByText(/Код отозван/).waitFor();
-    await closePanel(b);
     await b.goto(link);
+    await b.waitForFunction(code => !location.hash && document.querySelector("#library-code")?.value === code, link.split("=")[1]);
+    assert.equal(await b.evaluate(() => localStorage.getItem("bookworm.cloud.v1")), previous);
     b.once("dialog", d => d.accept());
     await Promise.all([b.waitForEvent("load"), click(b, "Подключить библиотеку")]);
     await b.waitForFunction(code => localStorage.getItem("bookworm.cloud.v1") === code, link.split("=")[1]);

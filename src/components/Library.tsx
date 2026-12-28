@@ -49,7 +49,9 @@ import { COVER_COLORS } from "@/lib/client/textures";
 import type { ShelfScene } from "@/lib/three/ShelfScene";
 import { BookMeta } from "@/lib/types";
 import Modal from "./Modal";
-import SyncDialog from "./SyncDialog";
+import ServerSyncDialog from "./SyncDialog";
+
+const SyncDialog = isStatic ? CloudDialog : ServerSyncDialog;
 
 const SORTS = {
   recent: "Недавно читанные",
@@ -78,7 +80,7 @@ export default function Library() {
   const [filters, setFilters] = useState<Filters>({});
   const [bulkIds, setBulkIds] = useState<string[]>([]);
   const filterText = Object.values(filters).filter(Boolean).join(" · ");
-  const [incoming, setIncoming] = useState("");
+  const [syncInput, setSyncInput] = useState("");
   const online = useOnline();
   const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -129,7 +131,7 @@ export default function Library() {
       if (link) {
         history.replaceState(null, "", location.pathname);
         const code = isStatic ? link[1].toLowerCase() : normalizeKey(link[1]);
-        if (code && code !== (isStatic ? cloudCode() : libraryKey())) { setIncoming(code); setPanel("sync"); }
+        if (code && code !== (isStatic ? cloudCode() : libraryKey())) { setSyncInput(code); setPanel("sync"); }
       }
     };
     window.addEventListener("hashchange", receiveLink);
@@ -632,10 +634,12 @@ export default function Library() {
       )}
 
       {panel === "notes" && books && <Notebook books={books} archived={archived} refresh={refresh} onClose={() => setPanel(null)} />}
-      {panel === "sync" && (isStatic ? <CloudDialog incoming={incoming} onClose={() => {
-        if (cloud !== !!cloudCode()) location.reload();
-        else { setPanel(null); setIncoming(""); void refresh(); }
-      }} /> : <SyncDialog incoming={incoming} onClose={() => { setPanel(null); setIncoming(""); void refresh(); }} />)}
+      {panel === "sync" && <SyncDialog input={syncInput} setInput={setSyncInput} onClose={() => {
+        if (isStatic && cloud !== !!cloudCode()) return location.reload();
+        setPanel(null);
+        setSyncInput("");
+        void refresh();
+      }} />}
       {panel === "info" && (
         <Modal title="Bookworm" onClose={() => setPanel(null)}>
           <ul className="space-y-2 text-sm text-white/70">

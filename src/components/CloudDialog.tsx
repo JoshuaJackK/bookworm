@@ -8,11 +8,11 @@ import { RotateCode } from "./RotateCode";
 import { migrateLibrary } from "@/lib/client/migration";
 import LegacyFiles from "./LegacyFiles";
 import Modal from "./Modal";
+import type { SyncDialogProps } from "./SyncDialog";
 
-export default function CloudDialog({ onClose, incoming }: { onClose: () => void; incoming: string }) {
+export default function CloudDialog({ onClose, input, setInput }: SyncDialogProps) {
   const { tr } = useLanguage();
   const [code, setCode] = useState(cloudCode);
-  const [input, setInput] = useState(incoming);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [migrate, setMigrate] = useState(false);

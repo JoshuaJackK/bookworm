@@ -40,6 +40,14 @@ async function profile(handler, path = "/") {
   return { page, button, offline, close: async () => { await page.close(); server.close(); } };
 }
 
+async function receiveSyncLink(page, field, code) {
+  await field.fill("unfinished");
+  await page.evaluate(value => { location.hash = "sync=" + value; }, code);
+  await page.waitForFunction(() => !location.hash);
+  await field.waitFor();
+  assert.equal(await field.inputValue(), code);
+}
+
 async function localTest() {
   const { page, button, offline, close } = await profile(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -55,6 +63,16 @@ async function localTest() {
   await page.reload();
   await button("About Bookworm").click();
   await page.getByText("Bookworm is ready for offline use").waitFor();
+  await page.keyboard.press("Escape");
+  await button("Sync devices").click();
+  const field = page.locator("#library-code");
+  for (const code of ["a".repeat(64), "b".repeat(64), "b".repeat(64)]) {
+    await receiveSyncLink(page, field, code);
+    assert.equal(await page.evaluate(() => localStorage.getItem("bookworm.cloud.v1")), null);
+  }
+  await page.keyboard.press("Escape");
+  await button("Sync devices").click();
+  assert.equal(await field.inputValue(), "");
   await page.keyboard.press("Escape");
   await button("Add sample book").click();
   await button("Open book").waitFor();
@@ -192,9 +210,7 @@ async function remoteTest() {
   });
   await button("Link for another device").click();
   assert.equal(await page.evaluate(() => window.copied), new URL(page.url()).origin + "/#sync=" + replacement);
-  await page.keyboard.press("Escape");
-  await page.evaluate(key => { location.hash = "sync=" + key; }, original);
-  await page.getByPlaceholder("XXXX-XXXX-XXXX-XXXX").waitFor();
+  await receiveSyncLink(page, page.getByPlaceholder("XXXX-XXXX-XXXX-XXXX"), original);
   await button("Connect").click();
   await page.getByText(/This code has been revoked/).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem("folio.key")), replacement);
