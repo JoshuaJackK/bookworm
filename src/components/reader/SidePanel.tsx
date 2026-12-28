@@ -1,5 +1,6 @@
 "use client";
 
+import ScanTools from "./ScanTools";
 import { useLanguage } from "@/lib/client/i18n";
 import { KIND, markQuote } from "@/lib/client/markLabels";
 import { History, Download, Pin, Trash2, X } from "lucide-react";
@@ -46,8 +47,9 @@ interface Result {
   rects: Rect[];
 }
 
-function Search({ store, onJump }: { store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
+function Search({ store, pages, onJump }: { pages: number[]; store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
   const { tr } = useLanguage();
+  const [revision, refresh] = useState(0);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [scanned, setScanned] = useState(0);
@@ -85,7 +87,7 @@ function Search({ store, onJump }: { store: PageStore; onJump: (page: number, re
       dead = true;
       clearTimeout(timer);
     };
-  }, [q, store]);
+  }, [q, store, revision]);
 
   return (
     <>
@@ -94,9 +96,10 @@ function Search({ store, onJump }: { store: PageStore; onJump: (page: number, re
         setResults([]);
         setScanned(0);
       }} />
+      {store.canScan && <ScanTools store={store} pages={pages} refresh={() => refresh(v => v + 1)} />}
       {q.trim().length >= 2 && (
         <p className="mb-2 text-xs text-white/40">
-          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Ничего не найдено. В сканах без текстового слоя поиск не работает.")}
+          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Совпадений нет.")}
         </p>
       )}
       {results.map((r) => (
@@ -297,7 +300,7 @@ export default function SidePanel({
           </>
         )}
 
-        {tab === "search" && <Search store={store} onJump={onJump} />}
+        {tab === "search" && <Search pages={visiblePages} store={store} onJump={onJump} />}
       </div>
     </aside>
   );

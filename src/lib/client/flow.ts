@@ -82,6 +82,7 @@ export async function paginate(blocks: Block[]) {
   }
 
   return {
+    hasImages: pages.some(page => page.image),
     numPages: pages.length,
     aspect: H / W,
     outline,

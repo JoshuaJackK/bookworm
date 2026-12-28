@@ -24,6 +24,32 @@ interface Entry {
 }
 
 export class PageStore {
+  private recognized = new Set<number>();
+
+  get canScan() { return !!this.doc.pdf || this.doc.flow.hasImages; }
+
+  hasScan(n: number) {
+    return this.recognized.has(n);
+  }
+
+  async recognize(n: number, reader: import("./ocr").ScanReader, signal: AbortSignal) {
+    const existing = await this.getWords(n);
+    if (existing.length || this.recognized.has(n)) return existing;
+    signal.throwIfAborted();
+    const raw = await this.renderRaw(n, Math.round(2200 / this.aspect), 2200);
+    signal.throwIfAborted();
+    const words = await reader.read(raw, signal);
+    signal.throwIfAborted();
+    if (!this.disposed) {
+      this.recognized.add(n);
+      this.words.set(n, Promise.resolve(words));
+      this.wordsNow.set(n, words);
+      // OCR boxes already follow the ink.
+      this.aligned.add(n);
+    }
+    return words;
+  }
+
   readonly count: number;
   aspect = 1.414;
   W = 1100;

@@ -1,0 +1,79 @@
+// Run after npm run build:pages with Playwright Chromium installed.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { zipSync } from "fflate";
+
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const base = "http://localhost/bookworm/";
+const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
+  txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
+
+async function check(name, buffer) {
+  console.log("Checking", name);
+  const page = await browser.newPage({ reducedMotion: "reduce", deviceScaleFactor: 0.6, viewport: { width: 780, height: 540 }, permissions: ["clipboard-read", "clipboard-write"] });
+  page.setDefaultTimeout(90000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/*", async route => {
+    const url = route.request().url().split("?")[0];
+    if (!url.startsWith(base)) return route.abort();
+    const path = url.slice(base.length) + (url.endsWith("/") ? "index.html" : "");
+    const body = await readFile("site/out/" + path).catch(() => null);
+    if (!body) return route.fulfill({ status: 404 });
+    return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
+  });
+  await page.addInitScript(() => localStorage.setItem("bookworm.language", "ru"));
+  await page.goto(base);
+  await page.getByText("Поставить на полку демо-книгу").waitFor();
+  await page.locator("input[type=file]").first().setInputFiles({ name, mimeType: "application/octet-stream", buffer });
+  await page.getByText("Открыть книгу").click();
+  await page.getByLabel("Поиск", { exact: true }).click();
+  const search = page.getByPlaceholder("Искать в книге…");
+  await search.fill("библиотека");
+  await page.getByText("Совпадений нет.").waitFor();
+  await page.getByText("Вся книга", { exact: true }).click();
+  await page.getByText("Страниц с текстом:", { exact: false }).waitFor();
+  await page.locator("aside mark").filter({ hasText: /библиотека/i }).waitFor();
+  await search.fill("library");
+  await page.locator("aside mark").filter({ hasText: /library/i }).waitFor();
+  await page.getByText("Текст скана · стр. 1").click();
+  const copy = page.getByText("Копировать", { exact: true });
+  await copy.click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  assert.match(await clipboard(), /библиотека.*library/is);
+  const start = await page.locator("dialog tspan").filter({ hasText: /public/i }).first().boundingBox();
+  const word = await page.locator("dialog tspan").filter({ hasText: /library/i }).first().boundingBox();
+  await page.mouse.move(start.x + 1, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(word.x + word.width - 1, word.y + word.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await copy.click();
+  assert.match(await clipboard(), /^public library$/i);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+try {
+  const source = await browser.newPage();
+  const image = await source.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 900;
+    canvas.height = 1200;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 900, 1200);
+    ctx.fillStyle = "black";
+    ctx.font = "48px Arial";
+    ctx.fillText("Городская библиотека", 90, 160);
+    ctx.fillText("The public library", 90, 250);
+    return canvas.toDataURL();
+  });
+  await source.setContent(`<body style="margin:0"><img width="900" src="${image}"></body>`);
+  const pdf = await source.pdf({ width: "900px", height: "1200px" });
+  await source.close();
+  await check("Scan.cbz", Buffer.from(zipSync({ "1.png": Buffer.from(image.split(",")[1], "base64") })));
+  await check("Scan.pdf", pdf);
+} finally {
+  await browser.close();
+}

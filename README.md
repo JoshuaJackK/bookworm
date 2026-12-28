@@ -115,7 +115,7 @@ Book details stay on the device and are included in [full library backups](#full
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color.
 - **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
 - **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
-- **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
+- **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. For image-only pages, [recognize text locally](#reading-scans) or use the freehand tools.
 
 | Action | Shortcut |
 | --- | --- |
@@ -141,6 +141,12 @@ Each sheet has two sides. In a 34-page book, all 17 sheets start on the right, w
 Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The desk stays still as you tilt the book or move the pointer. The lamp follows the pointer by default. Turn off **Follow the pointer** to keep the light in place.
 
 ## Reading scans
+
+In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Keep the panel open while it works. Stopping or closing the panel keeps completed pages searchable until you close the book.
+
+Use the highlighter or underline tool on the original page. For copying, open **Scanned text** in Search and drag over the words on the scan. **Copy** copies the selection or the full page if nothing is selected. Check the result against the image, especially for low contrast, handwriting and columns.
+
+Tesseract.js runs in a browser worker with bundled Russian and English models. The offline installation includes about 18 MB of OCR resources before transfer compression. Recognition leaves the file unchanged and keeps the extracted layer in memory on this device.
 
 Open **Settings → Reading → Enhance scans** (Настройки → Чтение → Улучшить сканы). Choose a paper swatch or use **Scan background** for a custom color. **Use paper color** returns to the selected swatch. Start at 120% contrast and raise it for faint print. A dark background switches to light ink.
 
@@ -321,11 +327,11 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 - [x] [Restore reading data from JSON](#portable-backups), [recover note versions](#note-history-and-conflicts) and resolve conflicting edits.
 - [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
 - [x] [Manage large collections](#sources-and-collections) with Calibre, OPDS catalogs, linked folders, collections, series, genres and tags.
+- [x] [Recognize Russian and English scans](#reading-scans) for search, selection and copying.
 
 ### Planned
 
 - [ ] Raise the current 120 MB limit per book.
-- [ ] **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
 
@@ -349,6 +355,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
+| `node tests/ocr.mjs` | After building Pages, check bilingual search and clipboard selection on image-only PDF and CBZ with Playwright Chromium |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |
 | `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |
