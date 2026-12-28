@@ -1,5 +1,8 @@
 "use client";
 
+import { BookScan } from "./ocr";
+import { openScanCache } from "./api";
+import { decodeScan, type ScanCache } from "./scanCache";
 import { translate as tr } from "@/lib/client/i18n";
 import type { BookDocument } from "./books";
 import * as THREE from "three";
@@ -24,6 +27,60 @@ interface Entry {
 }
 
 export class PageStore {
+  readonly scans = new BookScan();
+  private recognized = new Set<number>();
+  private cache?: ScanCache;
+  private unsaved = new Set<number>();
+
+  get savedCount() { return this.cache?.pages.size ?? 0; }
+  get saveFailed() { return this.unsaved.size > 0; }
+
+  private async saveScan(n: number, words: Word[]) {
+    try {
+      if (!this.cache) throw new Error("Storage unavailable");
+      await this.cache.save(n, JSON.stringify(words));
+      this.cache.pages.add(n);
+      this.unsaved.delete(n);
+    } catch {
+      this.unsaved.add(n);
+    }
+  }
+
+  get canScan() { return !!this.doc.pdf || this.doc.flow.hasImages; }
+
+  async exportPdf(signal: AbortSignal, report: (completed: number) => void) {
+    const { downloadSearchablePdf } = await import("./searchablePdf");
+    await downloadSearchablePdf(this, this.doc.pdf, this.meta.title, signal, report);
+  }
+
+  hasScan(n: number) {
+    return this.recognized.has(n);
+  }
+
+  async recognize(n: number, reader: import("./ocr").ScanReader, signal: AbortSignal) {
+    const existing = await this.getWords(n);
+    if (this.unsaved.has(n)) await this.saveScan(n, existing);
+    if (existing.length || this.recognized.has(n)) return existing;
+    signal.throwIfAborted();
+    // Bound pixels even for landscape books. Reuse a full-resolution render
+    // when the reader already has this page on screen.
+    const height = Math.round(Math.min(1900, Math.sqrt(2500000 * this.aspect)));
+    const raw = (this.H >= height && this.W * this.H <= 2700000 && this.entries.get(n)?.raw)
+      || await this.renderRaw(n, Math.round(height / this.aspect), height);
+    signal.throwIfAborted();
+    const words = await reader.read(raw, signal);
+    signal.throwIfAborted();
+    if (!this.disposed) {
+      this.recognized.add(n);
+      this.words.set(n, Promise.resolve(words));
+      this.wordsNow.set(n, words);
+      // OCR boxes already follow the ink.
+      this.aligned.add(n);
+      await this.saveScan(n, words);
+    }
+    return words;
+  }
+
   readonly count: number;
   aspect = 1.414;
   W = 1100;
@@ -51,7 +108,8 @@ export class PageStore {
     this.count = doc.numPages;
   }
 
-  async init() {
+  async init(id: string, hash: string) {
+    if (this.canScan) this.cache = await openScanCache(id, hash).catch(() => undefined);
     if (this.doc.pdf) {
       const page = await this.doc.pdf.getPage(1);
       const v = page.getViewport({ scale: 1 });
@@ -609,6 +667,18 @@ export class PageStore {
 
   private async extract(n: number): Promise<Word[]> {
     if (n < 1 || n > this.count) return [];
+    if (this.cache?.pages.has(n)) {
+      try {
+        const json = await this.cache.load(n);
+        if (json) {
+          const words = decodeScan(json);
+          this.recognized.add(n);
+          this.aligned.add(n);
+          return words;
+        }
+      } catch { /* Fall back to the original page if the cache is unreadable. */ }
+      this.cache.pages.delete(n);
+    }
     if (!this.doc.pdf) return this.doc.flow.words(n);
     const page = await this.doc.pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
@@ -672,6 +742,7 @@ export class PageStore {
 
   dispose() {
     this.disposed = true;
+    this.scans.stop();
     this.entries.forEach((e) => e.texture.dispose());
     this.entries.clear();
     this.thumbnails.clear();

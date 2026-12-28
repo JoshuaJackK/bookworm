@@ -1,11 +1,12 @@
 "use client";
 
+import ScanTools from "./ScanTools";
 import { useLanguage } from "@/lib/client/i18n";
 import { KIND, markQuote } from "@/lib/client/markLabels";
 import { History, Download, Pin, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
-import { findRange, OutlineItem, Rect, rectsForRange } from "@/lib/client/pdf";
+import { findRange, OutlineItem, Rect, rectsForRange, type Word } from "@/lib/client/pdf";
 import type { Annotation } from "@/lib/types";
 
 export type SideTab = "toc" | "marks" | "notes" | "search";
@@ -46,7 +47,7 @@ interface Result {
   rects: Rect[];
 }
 
-function Search({ store, onJump }: { store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
+function Search({ store, pages, onJump, onClose }: { onClose: () => void; pages: number[]; store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
   const { tr } = useLanguage();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Result[]>([]);
@@ -56,33 +57,45 @@ function Search({ store, onJump }: { store: PageStore; onJump: (page: number, re
     let dead = false;
     const query = q.trim().toLowerCase();
     if (query.length < 2) return;
+    const found = new Map<number, Result>();
+    let visited = 0;
+    function match(page: number, words: Word[]) {
+      const range = findRange(words, query);
+      if (!range || found.has(page) || found.size >= 120) return;
+      const join = (a: number, b: number) => words.slice(Math.max(0, a), b).map(w => w.t).join(" ");
+      found.set(page, {
+        page,
+        before: join(range[0] - 5, range[0]),
+        match: join(range[0], range[1] + 1),
+        after: join(range[1] + 1, range[1] + 7),
+        rects: rectsForRange(words, range[0], range[1]),
+      });
+      return true;
+    }
+    const show = () => setResults([...found.values()].sort((a, b) => a.page - b.page));
+    // Recheck only pages the search already passed before OCR finished.
+    const unsubscribe = store.scans.subscribe(page => {
+      if (page && page <= visited && match(page, store.cachedWords(page))) show();
+    });
     const timer = setTimeout(async () => {
-      const found: Result[] = [];
-      for (let n = 1; n <= store.count && !dead && found.length < 120; n++) {
+      for (let n = 1; n <= store.count && !dead && found.size < 120; n++) {
         const words = await store.getWords(n);
-        const range = findRange(words, query);
-        if (range) {
-          const join = (a: number, b: number) => words.slice(Math.max(0, a), b).map((w) => w.t).join(" ");
-          found.push({
-            page: n,
-            before: join(range[0] - 5, range[0]),
-            match: join(range[0], range[1] + 1),
-            after: join(range[1] + 1, range[1] + 7),
-            rects: rectsForRange(words, range[0], range[1]),
-          });
-        }
-        if (!dead && (n % 8 === 0 || n === store.count)) {
+        if (dead) return;
+        match(n, words);
+        visited = n;
+        if (n % 8 === 0) {
           setScanned(n);
-          setResults([...found]);
+          show();
         }
       }
       if (!dead) {
-        setResults(found);
+        show();
         setScanned(store.count);
       }
     }, 300);
     return () => {
       dead = true;
+      unsubscribe();
       clearTimeout(timer);
     };
   }, [q, store]);
@@ -94,9 +107,10 @@ function Search({ store, onJump }: { store: PageStore; onJump: (page: number, re
         setResults([]);
         setScanned(0);
       }} />
+      {store.canScan && <ScanTools store={store} pages={pages} onClose={onClose} />}
       {q.trim().length >= 2 && (
         <p className="mb-2 text-xs text-white/40">
-          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Ничего не найдено. В сканах без текстового слоя поиск не работает.")}
+          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Совпадений нет.")}
         </p>
       )}
       {results.map((r) => (
@@ -297,7 +311,7 @@ export default function SidePanel({
           </>
         )}
 
-        {tab === "search" && <Search store={store} onJump={onJump} />}
+        {tab === "search" && <Search onClose={onClose} pages={visiblePages} store={store} onJump={onJump} />}
       </div>
     </aside>
   );

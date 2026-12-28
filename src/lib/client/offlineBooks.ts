@@ -1,3 +1,4 @@
+import { scanRange, type ScanCache } from "./scanCache";
 import { openDB, type DBSchema } from "idb";
 import type { BookMeta, Annotation } from "../types";
 import { bookHash, chunkSize, source, type BookSource, type BookStream, type Bytes } from "./bookSource";
@@ -12,7 +13,7 @@ type Store = { key: [string, string]; value: Box };
 type Packed = { version: 2; data: Blob };
 interface Copies extends DBSchema {
   snapshots: Store;
-  files: { key: Store["key"]; value: Box | Packed };
+  files: { key: Store["key"] | [string, string, string, number]; value: Box | Packed };
 }
 const connect = () => openDB<Copies>("bookworm-offline", 1, {
   upgrade(db) {
@@ -95,7 +96,7 @@ export async function openDevice() {
   async function remove(id: string) {
     const tx = db.transaction(["snapshots", "files"], "readwrite");
     await Promise.all([tx.objectStore("snapshots").delete(address(id)),
-      tx.objectStore("files").delete(address(id)), tx.done]);
+      tx.objectStore("files").delete(address(id)), tx.objectStore("files").delete(scanRange(address(id))), tx.done]);
   }
   async function file(book: BookMeta): Promise<BookSource> {
     const box = await db.get("files", address(book.id));
@@ -137,5 +138,24 @@ export async function openDevice() {
       },
     };
   }
-  return { get, list, remove, file, save, scope };
+  async function scanCache(id: string, hash: string): Promise<ScanCache> {
+    const keys = await db.getAllKeys("files", scanRange([prefix, id, hash]));
+    const path = (page: number) => "ocr/" + id + "/" + hash + "/" + page;
+    return {
+      pages: new Set(keys.flatMap(key => key.length === 4 ? [key[3]] : [])),
+      async load(page) {
+        const box = await db.get("files", [prefix, id, hash, page]);
+        if (box && "iv" in box) return new TextDecoder().decode(await unseal(path(page), box));
+      },
+      async save(page, json) {
+        const box = await seal(path(page), encoder.encode(json));
+        if (scope !== libraryScope()) throw new Error("Library changed");
+        const tx = db.transaction("files", "readwrite");
+        if (await tx.store.getKey(address(id))) {
+          await Promise.all([tx.store.put(box, [prefix, id, hash, page]), tx.done]);
+        }
+      },
+    };
+  }
+  return { get, list, remove, file, save, scope, scanCache };
 }

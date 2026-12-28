@@ -8,3 +8,4 @@ site/public/
 site/out/
 public/pdfjs/
 public/sw.js
+public/ocr/

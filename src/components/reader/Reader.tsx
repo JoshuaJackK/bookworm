@@ -48,6 +48,7 @@ import HeldPage from "./HeldPage";
 import BookMap from "./BookMap";
 import BookTabs from "./BookTabs";
 import SettingsPanel, { SoundButton } from "./SettingsPanel";
+import { ScanBadge } from "./ScanTools";
 import SidePanel, { SideTab } from "./SidePanel";
 import ToolTray, { TOOL_KEYS } from "./ToolTray";
 import { FullscreenButton, PanelsButton } from "./ViewControls";
@@ -168,7 +169,7 @@ export default function Reader({ id }: { id: string }) {
       const doc = await openBook(input);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
-      await pages.init();
+      await pages.init(data.book.id, digest.current);
       await pages.getWords(data.book.lastPage);
       if (dead || !host.current) return;
       const cover = await rememberCover(data.book.id, doc);
@@ -644,8 +645,9 @@ export default function Reader({ id }: { id: string }) {
               <button className="icon-btn" onClick={() => setSide((v) => (v ? null : "toc"))} aria-label={tr("Оглавление и заметки")} title={tr("Оглавление, закладки, заметки")}>
                 <List size={20} />
               </button>
-              <button className="icon-btn" onClick={() => setSide("search")} aria-label={tr("Поиск")} title={tr("Поиск")}>
+              <button className="icon-btn relative" onClick={() => setSide("search")} aria-label={tr("Поиск")} title={tr("Поиск")}>
                 <Search size={19} />
+                <ScanBadge store={store} />
               </button>
               {!reading && pinButton}
             </div>

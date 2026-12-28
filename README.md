@@ -117,7 +117,7 @@ Book details stay on the device and are included in [full library backups](#full
 - **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color.
 - **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
 - **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
-- **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. Use freehand tools on CBZ pages and image-only scans.
+- **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. For image-only pages, [recognize text locally](#reading-scans) or use the freehand tools.
 
 | Action | Shortcut |
 | --- | --- |
@@ -144,9 +144,25 @@ Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The
 
 ## Reading scans
 
+In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Select **Minimize and read** or close Search to continue reading while recognition runs. The percentage on the Search button shows progress. Reopen Search to stop the batch or check results as pages finish.
+
+Closing the book stops recognition. Each completed page is saved locally. After stopping or closing the book, reopen it in the same browser to search or copy saved text immediately. Choose **Entire book** again to process any remaining scans.
+
+Use the highlighter or underline tool on the original page. For copying, open **Scanned text** in Search and drag over the words on the scan. **Copy** copies the selection or the full page if nothing is selected. Check the result against the image, especially for low contrast, handwriting and columns.
+
+Tesseract.js uses up to three parallel browser workers with bundled Russian and English models, depending on device resources. The offline installation includes about 18 MB of OCR resources before transfer compression. Recognition leaves the file unchanged. The text layer stays in IndexedDB on this device and is removed when you delete the book or clear site data. It is excluded from sync and backups. If storage fills up, the reader warns you and keeps unsaved results in memory until you close the book.
+
 Open **Settings → Reading → Enhance scans** (Настройки → Чтение → Улучшить сканы). Choose a paper swatch or use **Scan background** for a custom color. **Use paper color** returns to the selected swatch. Start at 120% contrast and raise it for faint print. A dark background switches to light ink.
 
 **Preserve illustration colors** starts on. Bookworm estimates the paper tone and protects colorful regions. Pale artwork and strongly tinted paper can be hard to distinguish. Turn enhancement off to compare the original rendering. The filter applies to all rendered pages in this book, including covers, pages with OCR and image-only pages in text view. It runs before annotations and leaves the source file unchanged. The settings carry over to single-page focus.
+
+### Export a searchable PDF
+
+Open **Search → Download searchable PDF** (Поиск → Скачать PDF с текстовым слоем). Bookworm uses saved recognition results and processes any remaining scans before downloading the whole book. You can minimize Search and keep reading. Leave the book open until the download starts. **Stop** cancels the export and keeps completed OCR pages.
+
+For PDFs, Bookworm adds invisible, selectable words over scans and leaves pages with existing text alone. For CBZ and other illustrated books, it renders each page as a JPEG and adds the text layer. Pages with no detected words remain visible. If the entire book has no readable text, there is no download. Open the downloaded file in a PDF viewer and use **Ctrl+F** or **⌘F** to check the result.
+
+Export runs on this device and keeps the library original unchanged. The copy includes the page content and searchable text, excluding Bookworm notes and highlights. Treat the downloaded PDF as an unencrypted copy. Export assembles the complete PDF in memory, so large books may require more RAM than reading them.
 
 ## Note tabs
 
@@ -323,11 +339,12 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 - [x] [Restore reading data from JSON](#portable-backups), [recover note versions](#note-history-and-conflicts) and resolve conflicting edits.
 - [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
 - [x] [Manage large collections](#sources-and-collections) with Calibre, OPDS catalogs, linked folders, collections, series, genres and tags.
+- [x] [Recognize Russian and English scans](#reading-scans) for search, selection and copying.
+- [x] [Export a searchable PDF](#export-a-searchable-pdf) with selectable text over scanned pages.
 
 ### Planned
 
 - [ ] Validate 300 MiB books on a low-memory laptop, Android phone and iPhone before release.
-- [ ] **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
 
@@ -351,6 +368,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
+| `node tests/ocr.mjs` | After building Pages, check background recognition during page turns, bilingual search, saved pages after reload, clipboard selection and searchable PDF downloads from CBZ and mixed PDF in Chromium |
 | `node tests/offline.mjs` with `BOOKWORM_LARGE_DIR` set | Use a folder with `300.pdf`, `300.cbz`, `300.epub` and corresponding `500.*` files of exactly 300 and 500 MiB. Use a PDF scan and illustrated archives with at least five pages. Repeat with `BOOKWORM_ENCRYPTED=1` for encrypted device storage. Set `BOOKWORM_TOUCH=1` to check the mobile warning in Chrome with touch emulation. |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |

@@ -100,6 +100,11 @@ function PageText({ n, store, notes, settings }: { n: number; store: PageStore; 
 
   useEffect(() => {
     let dead = false;
+    const unsubscribe = store.scans.subscribe(page => {
+      if (page !== n || !store.hasScan(n)) return;
+      const text = paragraphs(store.cachedWords(n));
+      if (text.length) setBlocks(text);
+    });
     void store.getWords(n).then(async (words) => {
       const p = paragraphs(words);
       if (dead) return;
@@ -111,6 +116,7 @@ function PageText({ n, store, notes, settings }: { n: number; store: PageStore; 
     });
     return () => {
       dead = true;
+      unsubscribe();
     };
   }, [n, store]);
 
@@ -133,7 +139,7 @@ function PageText({ n, store, notes, settings }: { n: number; store: PageStore; 
           </p>
         ),
       )}
-      {image && <canvas ref={page} width={image.width} height={image.height} aria-label={tr("Страница {0}", n)}
+      {image && !blocks?.length && <canvas ref={page} width={image.width} height={image.height} aria-label={tr("Страница {0}", n)}
         className={scanEnabled ? "w-full rounded" : "w-full rounded mix-blend-multiply"} />}
       {notes
         .filter((a) => a.type === "note")
