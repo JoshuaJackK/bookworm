@@ -1,4 +1,4 @@
-export const MAX_FILE_SIZE = 120 * 1024 * 1024;
+export const MAX_FILE_SIZE = 300 * 1024 * 1024;
 
 export interface Classification {
   collections?: string[];

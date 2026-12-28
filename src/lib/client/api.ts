@@ -1,6 +1,8 @@
 import type { BookMeta } from "../types";
 import { newRevision } from "./conflicts";
-import { fingerprint, valid } from "./backup";
+import { bookHash, source, type BookStream } from "./bookSource";
+import { storageError } from "./capacity";
+import { valid } from "./backup";
 import { openDevice, type Snapshot } from "./offlineBooks";
 import { isHash } from "./reading";
 import { libraryScope, remoteLibrary } from "./storage";
@@ -72,23 +74,40 @@ export const deleteBook = async (id: string) =>
 
 export async function downloadBook(book: BookMeta, progress: (p: number) => void) {
   if (!remoteLibrary()) return local.downloadBook(book, progress);
-  const bytes = await (await openDevice()).file(book);
+  const input = await (await openDevice()).file(book);
   progress(1);
-  return bytes;
+  return input;
 }
 
 // The only file write is local. Even a disconnected import can be opened immediately.
-export async function uploadBook(file: Blob, meta: Parameters<typeof local.uploadBook>[1],
+export async function uploadBook(file: Blob | BookStream, meta: Parameters<typeof local.uploadBook>[1],
   progress: (p: number) => void) {
-  if (!remoteLibrary()) return local.uploadBook(file, meta, progress);
+  try {
+    return await storeBook(file, meta, progress);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "QuotaExceededError") throw storageError();
+    throw error;
+  }
+}
+
+async function storeBook(file: Blob | BookStream, meta: Parameters<typeof local.uploadBook>[1], progress: (p: number) => void) {
+  if (!remoteLibrary()) {
+    if (file instanceof Blob) return local.uploadBook(file, meta, progress);
+    const parts: Blob[] = [];
+    const hash = await bookHash(file, (part, offset) => {
+      parts.push(new Blob([part]));
+      progress((offset + part.length) / file.size);
+    });
+    if (hash !== meta.sha256) throw new Error(tr("Файл книги повреждён."));
+    return local.uploadBook(new Blob(parts), meta, progress);
+  }
   const device = await openDevice();
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const sha256 = await fingerprint(bytes);
-  if (meta.sha256 && meta.sha256 !== sha256) throw new Error(tr("Файл книги повреждён."));
+  if (!(file instanceof Blob) && !meta.sha256) throw new Error("Missing digest");
+  const input = file instanceof Blob ? source(file) : file;
+  const sha256 = meta.sha256 || await bookHash(input);
   const book: BookMeta = { createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "",
     ...meta, id: newRevision(), size: file.size, chunkCount: 1, sha256 };
-  await device.save({ book, annotations: [] }, bytes);
-  progress(1);
+  await device.save({ book, annotations: [] }, input, progress);
   if (navigator.onLine) return (await getBook(book.id)).book;
   return book;
 }

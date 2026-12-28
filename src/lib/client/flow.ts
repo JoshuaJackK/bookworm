@@ -2,9 +2,10 @@ import { ensureFonts } from "./fonts";
 import type { OutlineItem, Word } from "./pdf";
 import { translate as tr } from "./i18n";
 
-export type Block = { text: string; heading?: boolean } | { image: Blob } | { break: true };
+export type Picture = () => Promise<ImageBitmap>;
+export type Block = { text: string; heading?: boolean } | { image: Picture } | { break: true };
 type Line = { text: string; y: number; heading: boolean };
-type Page = { lines: Line[]; image?: Blob };
+type Page = { lines: Line[]; image?: Picture };
 
 // A fixed print area keeps page numbers independent of the viewport and zoom.
 const W = 840, H = 1188, margin = 72, width = W - 2 * margin;
@@ -96,7 +97,7 @@ export async function paginate(blocks: Block[]) {
       ctx.fillRect(0, 0, w, h);
       const image = pages[n - 1].image;
       if (image) {
-        const bitmap = await createImageBitmap(image);
+        const bitmap = await image();
         try {
           const scale = Math.min(w / bitmap.width, h / bitmap.height);
           const dw = bitmap.width * scale, dh = bitmap.height * scale;

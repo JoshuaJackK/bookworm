@@ -10,6 +10,7 @@ import { mapBlock } from "../src/lib/client/bookMap.ts";
 import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
 import { dragTurn, gutterX, hinge, pageBow, pageHeight, pageSpan, pageStacks, turnBatches } from "../src/lib/three/pageShape.ts";
 import { adjustScan } from "../src/lib/client/scans.ts";
+import { bookHash, source, chunkSize } from "../src/lib/client/bookSource.ts";
 import { archiveReader, archiveWriter } from "../src/lib/client/archiveFile.ts";
 import { changeGroup, compareSeries, facets, labels, matches, volume } from "../src/lib/client/classification.ts";
 
@@ -71,6 +72,42 @@ test("a library archive verifies the password, each record, and the end of the f
   const corrupt = (await archiveReader(new Blob([data]), "bookworm-test"))();
   await corrupt.json();
   await assert.rejects(corrupt.read());
+});
+
+test("archive verification streams complete chunks, binds their order and rejects a short tail", async () => {
+  const data = new Uint8Array(2 * chunkSize + 23);
+  data[chunkSize] = 8;
+  data[data.length - 1] = 19;
+  const writer = await archiveWriter("chunked-books");
+  const input = source(new Blob([data]));
+  const sizes = [];
+  const hash = await bookHash(input, async part => {
+    sizes.push(part.length);
+    await writer.append(part);
+  });
+  assert.deepEqual(sizes, [chunkSize, chunkSize, 23]);
+  assert.equal(hash, await fingerprint(data));
+  const file = writer.finish();
+  const open = await archiveReader(file, "chunked-books");
+  const verify = async (reader, size) => {
+    const result = await bookHash({ size, parts: reader.parts(size) });
+    reader.finish();
+    return result;
+  };
+  assert.equal(await verify(open(), data.length), hash);
+  await assert.rejects(verify(open(), data.length + 1));
+  await assert.rejects(verify(open(), data.length - 23));
+  const start = 26, next = start + chunkSize + 20, end = next + chunkSize + 20;
+  const reordered = new Blob([file.slice(0, start), file.slice(next, end), file.slice(start, next), file.slice(end)]);
+  await assert.rejects(verify((await archiveReader(reordered, "chunked-books"))(), data.length));
+});
+
+test("the original BOOKWORM01 writer's single-record books remain readable", async () => {
+  const fixture = Buffer.from("Qk9PS1dPUk0wMXgI6ago+bi5XSNT/K+dxeEAAAAb1SevNVbIcH3U2NYEWbhBbckWt4qpNtuSiqonAAAAEzgN1P9AspuBf6GAlrAUwIv+quc=", "base64");
+  const reader = (await archiveReader(new Blob([fixture]), "test-legacy"))();
+  assert.deepEqual(await reader.json(), { count: 1 });
+  assert.deepEqual(await Array.fromAsync(reader.parts(3)), [new Uint8Array([1, 3, 7])]);
+  reader.finish();
 });
 
 test("the edge contains one leaf for each pair of pages including an odd last page", () => {

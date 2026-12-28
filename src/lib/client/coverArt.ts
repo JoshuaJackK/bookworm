@@ -22,7 +22,7 @@ async function preview(doc: BookDocument) {
     return canvas;
   }
   if (!doc.cover) return null;
-  const bmp = await createImageBitmap(doc.cover);
+  const bmp = await doc.cover();
   try {
     const ratio = Math.min(1, 1088 / Math.max(bmp.width, bmp.height));
     const canvas = makeCanvas(bmp.width * ratio, bmp.height * ratio);

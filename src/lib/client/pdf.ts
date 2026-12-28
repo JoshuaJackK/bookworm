@@ -1,18 +1,34 @@
 "use client";
 
+import type { BookSource } from "./bookSource";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 
-export async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+export async function openPdf(file: BookSource): Promise<PDFDocumentProxy> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const path = process.env.NEXT_PUBLIC_BOOKWORM_PATH || "";
   pdfjs.GlobalWorkerOptions.workerSrc = path + "/pdfjs/pdf.worker.min.mjs";
-  return pdfjs.getDocument({
-    data,
+  const rangeChunkSize = 512 * 1024;
+  const initial = await file.read(0, Math.min(rangeChunkSize, file.size));
+  const range = new pdfjs.PDFDataRangeTransport(file.size, initial, true);
+  let stopped = false;
+  range.abort = () => { stopped = true; };
+  range.requestDataRange = (begin, end) => {
+    void file.read(begin, end - begin).then(bytes => {
+      if (!stopped) range.onDataRange(begin, bytes);
+    }).catch(() => { if (!stopped) void task.destroy(); });
+  };
+  const task = pdfjs.getDocument({
+    range, rangeChunkSize, disableAutoFetch: true, disableStream: true,
     cMapUrl: path + "/pdfjs/cmaps/",
     cMapPacked: true,
     standardFontDataUrl: path + "/pdfjs/standard_fonts/",
     wasmUrl: path + "/pdfjs/wasm/",
-  }).promise as unknown as Promise<PDFDocumentProxy>;
+  });
+  try { return await task.promise as unknown as PDFDocumentProxy; }
+  catch (error) {
+    await task.destroy().catch(() => {});
+    throw error;
+  }
 }
 
 export interface Word {

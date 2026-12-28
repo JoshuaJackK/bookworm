@@ -57,7 +57,8 @@ export default function LibraryBackup({ count, refresh, onClose, onLamp, last, o
       setPassword("");
       setConfirmation("");
     } catch (e) {
-      if (preview) {
+      if (e instanceof DOMException && e.name === "AbortError") setError(e.message);
+      else if (preview) {
         await refresh();
         setError(tr("Восстановление прервано. Уже добавленные книги сохранены. Проверьте свободное место и подключение, затем повторите."));
       } else if (restore) setError(tr("Проверьте пароль и целостность архива. Библиотека не изменена."));

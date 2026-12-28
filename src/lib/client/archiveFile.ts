@@ -1,11 +1,13 @@
-/** Streaming envelope. Header, encrypted library settings, then pairs of encrypted metadata and file bytes.
+/** Streaming envelope. Header, encrypted library settings, then metadata followed by fixed-size file chunks.
  * Each record is length-prefixed and bound to its position. A new salt derives a fresh key per export.
  */
 const utf8 = new TextEncoder();
-const magic = utf8.encode("BOOKWORM01");
+const magic = utf8.encode("BOOKWORM02");
+const legacyMagic = utf8.encode("BOOKWORM01");
 const headerLength = magic.length + 16;
 const maxMetadata = 64 * 1024 * 1024;
-const maxRecord = 120 * 1024 * 1024;
+const legacyLimit = 120 * 1024 * 1024;
+const maxRecord = 4 * 1024 * 1024;
 type Bytes = Uint8Array<ArrayBuffer>;
 
 async function derive(password: string, header: Bytes) {
@@ -45,12 +47,13 @@ export async function archiveWriter(password: string) {
 
 export async function archiveReader(file: Blob, password: string) {
   const header = new Uint8Array(await file.slice(0, headerLength).arrayBuffer());
-  if (header.length !== headerLength || !magic.every((b, i) => b === header[i])) throw new Error("Invalid archive");
+  const legacy = legacyMagic.every((b, i) => b === header[i]);
+  if (header.length !== headerLength || (!legacy && !magic.every((b, i) => b === header[i]))) throw new Error("Invalid archive");
   const key = await derive(password, header);
   // Open independent cursors for verification and restore. The Blob remains immutable.
   return () => {
     let offset = headerLength, index = 0;
-    const read = async (limit = maxRecord) => {
+    const read = async (limit = legacy ? legacyLimit : maxRecord) => {
       const length = new DataView(await file.slice(offset, offset + 4).arrayBuffer()).getUint32(0);
       offset += 4;
       if (length <= 16 || length > limit + 16 || offset + length > file.size) throw new Error("Invalid length");
@@ -61,6 +64,20 @@ export async function archiveReader(file: Blob, password: string) {
     return {
       json: async () => JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(await read(maxMetadata))),
       read,
+      async *parts(size: number) {
+        const step = legacy ? legacyLimit : maxRecord;
+        if (legacy && size > step) throw new Error("Invalid legacy size");
+        for (let offset = 0; offset < size; offset += step) {
+          const expected = Math.min(step, size - offset);
+          const part = await read(expected);
+          if (part.length !== expected) throw new Error("Invalid chunk length");
+          // Version 1 must be authenticated as a whole. Rechunk before
+          // handing it to the fixed-stride encrypted device store.
+          for (let start = 0; start < part.length; start += maxRecord) {
+            yield part.subarray(start, start + maxRecord);
+          }
+        }
+      },
       finish: () => { if (offset !== file.size) throw new Error("Trailing data"); },
     };
   };

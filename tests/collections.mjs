@@ -137,7 +137,7 @@ try {
   await click("Sources");
   await page.getByLabel("Catalog URL").fill("https://localhost/cloud");
   await click("Connect");
-  await page.getByRole("alert").waitFor();
+  await page.getByRole("dialog").getByRole("alert").filter({ hasText: "Cannot read this OPDS catalog." }).waitFor();
   assert.equal(await button("Disconnect source").count(), 2);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: /My Calibre/ }).locator("..").getByRole("button", { name: "Disconnect source" }).click();

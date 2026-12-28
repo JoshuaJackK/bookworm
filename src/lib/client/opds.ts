@@ -59,19 +59,22 @@ async function request(href: string, book: boolean, signal?: AbortSignal) {
   if (!response.body) throw new Error(tr("Сервер вернул пустой ответ."));
   const type = response.headers.get("content-type") ?? "";
   if (/^text\/html/i.test(type)) throw new Error(tr("Вместо каталога или книги получена веб-страница."));
-  const chunks: BlobPart[] = [];
-  const reader = response.body.getReader();
-  let size = 0;
-  for (;;) {
-    const { value, done } = await reader.read().catch(networkError);
-    if (done) break;
-    if ((size += value.length) > limit) {
-      await reader.cancel();
-      throw new Error(tr(book ? "Файл больше 120 МБ." : "Страница каталога больше 8 МБ."));
-    }
-    chunks.push(value);
+  const tooLarge = () => new Error(tr(book ? "Файл больше 300 МБ." : "Страница каталога больше 8 МБ."));
+  if (!response.headers.has("content-encoding") && Number(response.headers.get("content-length")) > limit) {
+    await response.body.cancel();
+    throw tooLarge();
   }
-  return { blob: new Blob(chunks, { type }), url: response.url || href };
+  let size = 0;
+  const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(value, controller) {
+      size += value.length;
+      if (size > limit) throw tooLarge();
+      controller.enqueue(value);
+    },
+  }));
+  const blob = await new Response(bounded, { headers: { "Content-Type": type } }).blob()
+    .catch(error => { if (size > limit) throw tooLarge(); return networkError(error); });
+  return { blob, url: response.url || href };
 }
 
 function atom(raw: string, base: string): Feed {
