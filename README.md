@@ -9,6 +9,8 @@
 
 Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book you can open, leaf through, and annotate. The page bends where you pick it up, the stack shifts as you read, and a ribbon marks your place.
 
+**Your book files stay on your devices.** Add the same file on another device to pick up where you left off with optional sync. [Why Bookworm keeps files local](#why-bookworm-keeps-files-local) · [Back up your library](#full-library-backup)
+
 **[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Roadmap](#roadmap) · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
 [Tom’s Hardware covered Bookworm](https://www.tomshardware.com/software/applications/open-source-web-app-turns-pdfs-and-epubs-into-3d-books-you-can-leaf-through-in-a-browser-bookworm-supports-annotations-bookmarks-and-encrypted-multi-device-sync) on December 27, 2026. Andrew Heinzman explores the page turns, lighting, reading shortcuts and options for syncing across devices.
@@ -207,9 +209,19 @@ Use HTTPS or localhost for JSON backups and encrypted recovery after a restart. 
 
 Pending changes are recorded in this browser's IndexedDB, separately for each book and library. Cloud and server journals are encrypted. Failed writes retry while the reader is open, when connectivity returns and when you reopen the book. Use **Retry save** for an immediate retry. If the warning persists, export JSON before leaving. Clearing site data also removes pending changes.
 
+## Why Bookworm keeps files local
+
+To put a bookmark back on page 42, Bookworm only needs to identify the file and remember the page. Your browser computes a SHA-256 fingerprint when you add the book. Two devices can match their copies without uploading the book.
+
+- **Privacy.** A private manuscript, textbook or annotated PDF stays under your control. The sync service never needs a copy of its pages, cover or filename.
+- **Offline access.** Once the app is ready for offline use, you can read an imported book even when the sync service is unreachable.
+- **Less data to transfer and store.** Adding a large scan sends only a small reading record when sync is enabled. Bookworm avoids hosting and redistributing readers’ files.
+
+**Keep a separate copy of each original.** If you lose a device or clear browser storage, the fingerprint cannot recreate the file. An encrypted [`.bookworm` archive](#full-library-backup) includes the books on that device. A [JSON export](#portable-backups) contains reading data only. If you used an older release, [check for previously uploaded copies](#move-files-from-an-older-installation).
+
 ## Sync across devices
 
-**Original files always stay on the device where you add them.** Bookworm computes SHA-256 locally and syncs the digest, reading position and timestamp, annotations (including bookmarks, drawings and note history). Titles, authors, filenames, covers, shelves, settings, device names and automatically extracted excerpts stay local. A file hash can identify an edition to someone with the same file.
+Sync uses the SHA-256 fingerprint, reading position and timestamp, and annotations (including bookmarks, drawings and note history). Titles, authors, filenames, covers, shelves, settings, device names and automatically extracted excerpts stay local. Someone with a copy of a file can match its fingerprint. Anything you type or paste into a synced note travels with that note.
 
 1. On GitHub Pages, open **Sync devices** and create a library. To include existing books, check **Link books in this browser**. It copies files into the linked profile on this device and syncs reading data. On the server edition, open **Sync devices** to see your code.
 2. Enter the same private code on the other device. Keep the code safe. It grants access to reading data and cannot be recovered.
@@ -232,8 +244,20 @@ After updating the server or Firestore rules, open **Sync devices → Books from
 
 ## Roadmap
 
-1. **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
-2. **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
+See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and planned usability tests.
+
+### Available now
+
+- [x] [Protect the library](#full-library-backup) with a storage meter, persistent storage requests, warnings about data loss, backup reminders and the last export date.
+- [x] [Install Bookworm and read offline](#install-bookworm-and-read-offline) in all five formats. Every imported book is available locally.
+- [x] [Sync reading data by SHA-256](#sync-across-devices) and retry pending changes on reconnect or the next online launch.
+- [x] [Restore reading data from JSON](#portable-backups), [recover note versions](#note-history-and-conflicts) and resolve conflicting edits.
+- [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
+
+### Planned
+
+- [ ] **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
+- [ ] **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
 
