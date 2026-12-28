@@ -6,8 +6,15 @@ import { openBook } from "./books";
 import { rememberCover } from "./coverArt";
 import { COVER_COLORS, hashString } from "./textures";
 import { translate as tr } from "./i18n";
+import { labels, type BookDetails } from "./classification";
 
-const extension = /\.(pdf|epub|fb2|txt|cbz)$/i;
+export const extension = /\.(pdf|epub|fb2|txt|cbz)$/i;
+export type ImportItem = {
+  name: string;
+  author?: string;
+  load: () => Promise<{ file: File; details?: BookDetails }>;
+  imported?: () => Promise<void>;
+};
 
 export async function droppedBooks(data: DataTransfer) {
   // Capture entries before the original drop event ends.
@@ -42,7 +49,8 @@ async function identical(books: BookMeta[], bytes: Uint8Array<ArrayBuffer>, hash
   }
 }
 
-export async function importBook(file: File, known: BookMeta[], shelf: string, progress: (p: number) => void) {
+export async function importBook(file: File, known: BookMeta[], shelf: string, progress: (p: number) => void,
+  details: BookDetails = {}) {
   const format = file.name.match(extension)?.[1].toLowerCase() ?? (file.type === "application/pdf" ? "pdf" : null);
   if (!format) throw new Error(tr("Поддерживаются PDF, EPUB, FB2, TXT и CBZ."));
   if (!file.size) throw new Error(tr("Пустой файл"));
@@ -63,10 +71,16 @@ export async function importBook(file: File, known: BookMeta[], shelf: string, p
   try {
     const name = file.name.replace(extension, "").replace(/_+/g, " ").trim() || file.name;
     const meta = doc.title;
-    const title = meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name;
+    const title = details.title || (meta && meta.length > 2 && !/\\\d{3}|^microsoft|^untitled|\.(docx?|pdf|indd)$/i.test(meta) ? meta : name);
     const color = COVER_COLORS[hashString(title) % COVER_COLORS.length];
     progress(.25);
-    const book = await uploadBook(file, { sha256, title, author: doc.author ?? "", pageCount: doc.numPages, color, shelf },
+    const embedded: BookDetails = doc;
+    const series = details.series || embedded.series;
+    const book = await uploadBook(file, { sha256, title, author: details.author || doc.author || "", pageCount: doc.numPages, color, shelf,
+      series, seriesIndex: series ? (details.series ? details.seriesIndex : embedded.seriesIndex) : null,
+      collections: details.collections,
+      genres: labels([...(details.genres ?? []), ...(embedded.genres ?? [])]),
+      tags: labels([...(details.tags ?? []), ...(embedded.tags ?? [])]) },
       p => progress(.25 + p * .75));
     known.push(book);
     await rememberCover(book.id, doc);

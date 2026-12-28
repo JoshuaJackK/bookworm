@@ -1,6 +1,7 @@
 import { openPdf, readOutline } from "./pdf";
 import { translate as tr } from "./i18n";
 import { paginate, type Block } from "./flow";
+import { labels, volume, type BookDetails } from "./classification";
 
 function invalid(): never {
   throw new Error(tr("Не удалось прочитать содержимое книги."));
@@ -73,7 +74,29 @@ function fb2(text: string, blocks: Block[]) {
     blocks.push({ break: true });
     content(el, picture, blocks);
   }
-  return { title: value(info, "book-title"), author };
+  const sequence = elements(info, "sequence")[0];
+  return { title: value(info, "book-title"), author,
+    series: sequence?.getAttribute("name")?.trim(), seriesIndex: volume(sequence?.getAttribute("number")),
+    genres: labels(elements(info, "genre").map(el => el.textContent ?? "")),
+    tags: labels([value(info, "keywords")]) };
+}
+
+// Calibre writes the same package metadata to metadata.opf and EPUB files.
+export function packageDetails(pkg: Document): BookDetails {
+  const root = elements(pkg, "metadata")[0] ?? pkg;
+  const meta = elements(root, "meta");
+  const calibre = (name: string) => meta.find(el => el.getAttribute("name") === "calibre:" + name)
+    ?.getAttribute("content")?.trim();
+  const group = meta.find(el => el.getAttribute("property") === "belongs-to-collection");
+  const position = meta.find(el => el.getAttribute("property") === "group-position" &&
+    (!group?.id || el.getAttribute("refines") === "#" + group.id));
+  return {
+    title: value(root, "title"),
+    author: elements(root, "creator").map(el => el.textContent?.trim()).filter(Boolean).join(", "),
+    series: calibre("series") || group?.textContent?.trim(),
+    seriesIndex: volume(calibre("series_index") || position?.textContent),
+    tags: labels(elements(root, "subject").map(el => el.textContent ?? "")),
+  };
 }
 
 function relative(path: string, href: string) {
@@ -122,7 +145,7 @@ async function archive(bytes: Uint8Array, blocks: Block[], expected?: string) {
       return data ? blob(data) : undefined;
     }, blocks);
   }
-  return { cover, title: value(pkg, "title"), author: value(pkg, "creator") };
+  return { cover, ...packageDetails(pkg) };
 }
 
 // Storage retains original bytes, including for libraries created before multi-format support.
@@ -134,7 +157,7 @@ export async function openBook(bytes: Uint8Array, expected?: string) {
     return { pdf, title: info.Title?.trim(), author: info.Author, numPages: pdf.numPages };
   }
   const blocks: Block[] = [];
-  let meta: { title: string; author: string; cover?: Blob } = { title: "", author: "" };
+  let meta: BookDetails & { cover?: Blob } = { title: "", author: "" };
   if (head.startsWith("PK\u0003\u0004") || expected === "epub" || expected === "cbz") {
     meta = await archive(bytes, blocks, expected);
   } else {

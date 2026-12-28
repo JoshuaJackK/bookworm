@@ -34,6 +34,9 @@ function checkEntry(entry: Entry) {
   const { book: b, marks, history } = entry;
   if (!b || typeof b.title !== "string" || !b.title.trim() || typeof b.author !== "string" ||
       typeof b.lastDevice !== "string" || typeof (b.shelf ?? "") !== "string" ||
+      typeof (b.series ?? "") !== "string" || (b.seriesIndex != null && !Number.isFinite(b.seriesIndex)) ||
+      [b.collections, b.genres, b.tags].some(list => list != null &&
+        (!Array.isArray(list) || !list.every(value => typeof value === "string"))) ||
       typeof b.color !== "string" || !/^#[a-f0-9]{6}$/i.test(b.color) ||
       !Number.isSafeInteger(b.pageCount) || b.pageCount < 1 || !Number.isSafeInteger(b.lastPage) ||
       b.lastPage < 1 || b.lastPage > b.pageCount || !date(b.createdAt) ||
@@ -138,7 +141,9 @@ export async function inspectLibrary(file: Blob, password: string, progress: Pro
         existing = (await getBook(dest.id)).annotations;
         merged++;
       } else {
+        const { collections, series, seriesIndex, genres, tags } = book;
         const meta = { title, author, pageCount, color, shelf: shelf ?? "", sha256, lastPage, lastDevice: "",
+          collections, series, seriesIndex, genres, tags,
           lastOpenedAt, createdAt, ...(book.archivedAt ? { archivedAt: book.archivedAt } : {}) };
         dest = await uploadBook(new Blob([bytes]), meta, p => report(i + p * .7, count, title));
         if (remoteLibrary()) existing = (await getBook(dest.id)).annotations;

@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, CircleAlert, LoaderCircle } from "lucide-react";
 import { listBooks } from "@/lib/client/api";
-import { importBook } from "@/lib/client/importBooks";
+import { importBook, type ImportItem } from "@/lib/client/importBooks";
 import { useLanguage } from "@/lib/client/i18n";
 
 type Row = {
-  file: File;
+  file: ImportItem;
   status: "waiting" | "running" | "added" | "duplicate" | "restored" | "failed" | "canceled";
   message?: string;
 };
@@ -24,7 +24,7 @@ export function useImportQueue(finish: (id?: string) => Promise<void>) {
   }, [notice]);
   const stop = useRef(false);
   const running = useRef(false);
-  const start = async (files: File[], shelf: string) => {
+  const start = async (files: ImportItem[], shelf: string) => {
     if (!files.length || running.current) return;
     running.current = true;
     setNotice("");
@@ -40,7 +40,9 @@ export function useImportQueue(finish: (id?: string) => Promise<void>) {
         const progress = (p: number) => setBatch({ rows: [...rows], index, progress: p, busy: true });
         progress(0);
         try {
-          const { status, book } = await importBook(row.file, known, shelf, progress);
+          const { file, details } = await row.file.load();
+          const { status, book } = await importBook(file, known, shelf, progress, details);
+          await row.file.imported?.();
           if (!selected || status !== "duplicate") selected = book.id;
           rows[index] = { ...row, status, message: status === "duplicate" ? book.title : undefined };
         } catch (err) {
@@ -68,12 +70,12 @@ export function useImportQueue(finish: (id?: string) => Promise<void>) {
 }
 
 export function ImportQueue({ batch, cancel, close, retry }: {
-  batch: Batch; cancel: () => void; close: () => void; retry: (files: File[]) => void;
+  batch: Batch; cancel: () => void; close: () => void; retry: (files: ImportItem[]) => void;
 }) {
   const { tr } = useLanguage();
   const { rows, index, progress, busy } = batch;
   const [stopping, setStopping] = useState(false);
-  const failed = rows.filter(r => r.status === "failed" || r.status === "canceled");
+  const failed = busy ? [] : rows.filter(r => r.status === "failed" || r.status === "canceled");
   const labels = { waiting: tr("В очереди"), running: Math.floor(progress * 100) + "%",
     added: tr("Добавлена"), restored: tr("Из корзины"), duplicate: tr("Уже на полке"),
     failed: tr("Ошибка"), canceled: tr("Отменено") };
@@ -92,7 +94,7 @@ export function ImportQueue({ batch, cancel, close, retry }: {
         rows.filter(r => r.status === "added" || r.status === "restored").length,
         rows.filter(r => r.status === "duplicate").length, failed.length)}</p>}
       <ol className="thin-scroll min-h-16 overflow-y-auto text-sm">
-        {rows.map(({ file, status, message }, i) => {
+        {(busy ? rows.slice(Math.max(0, index - 3), index + 8) : rows).map(({ file, status, message }, i) => {
           const Icon = status === "failed" ? CircleAlert : status === "duplicate" ? Copy : status === "running" ? LoaderCircle : Check;
           return <li key={i} className="border-t border-white/10 py-2">
             <div className="flex items-center gap-2">

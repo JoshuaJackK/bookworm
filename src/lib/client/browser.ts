@@ -1,6 +1,6 @@
 import { newRevision, resolveWrite, type NoteVersion } from "./conflicts";
 import { openDB, type DBSchema } from "idb";
-import type { Annotation, BookMeta } from "../types";
+import type { Annotation, BookMeta, Classification } from "../types";
 
 interface Library extends DBSchema {
   books: { key: string; value: BookMeta };
@@ -83,7 +83,7 @@ export async function saveAnnotation(id: string, mark: Annotation, bases?: strin
   return action;
 }
 
-export async function uploadBook(file: Blob, meta: Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
+export async function uploadBook(file: Blob, meta: Classification & Pick<BookMeta, "title"|"author"|"pageCount"|"color"|"shelf" | "sha256">,
   progress: (p: number) => void) {
   const book: BookMeta = { createdAt: new Date().toISOString(), lastPage: 1, lastOpenedAt: null, lastDevice: "",
     ...meta, id: newRevision(), size: file.size, chunkCount: 1 };

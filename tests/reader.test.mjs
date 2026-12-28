@@ -11,6 +11,27 @@ import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings
 import { dragTurn, gutterX, hinge, pageBow, pageHeight, pageSpan, pageStacks, turnBatches } from "../src/lib/three/pageShape.ts";
 import { adjustScan } from "../src/lib/client/scans.ts";
 import { archiveReader, archiveWriter } from "../src/lib/client/archiveFile.ts";
+import { changeGroup, compareSeries, facets, labels, matches, volume } from "../src/lib/client/classification.ts";
+
+test("library categories combine without losing existing tags or series numbers", () => {
+  const book = { title: "River", series: "Tides", seriesIndex: 2, collections: ["Travel"],
+    tags: labels([" Water, SKY; water ", "Sky"]), genres: ["Adventure"] };
+  assert.deepEqual(book.tags, ["Water", "SKY"]);
+  assert.equal(matches(book, { collections: "travel", tags: "sky" }, "advent"), true);
+  assert.equal(matches(book, { series: "Tides", genres: "Poetry" }, ""), false);
+  assert.deepEqual(changeGroup(book, "tags", "water", true), { tags: ["SKY"] });
+  assert.deepEqual(changeGroup(book, "series", "TIDES", false), {});
+  assert.deepEqual(changeGroup(book, "series", "Winds", false), { series: "Winds", seriesIndex: null });
+  assert.deepEqual(facets([book, { tags: ["sky"] }, {}], "tags", "en"),
+    [{ name: "SKY", count: 2 }, { name: "Water", count: 1 }]);
+});
+
+test("volumes sort numerically, including zero, fractional and missing numbers", () => {
+  const books = ["10", "0", "2.5", "", "2"].map(n => ({ title: n, series: "Atlas", seriesIndex: volume(n) }));
+  books.push({ title: "Other" });
+  assert.deepEqual(books.sort((a,b) => compareSeries(a,b,"en")).map(b => b.title), ["0","2","2.5","10","","Other"]);
+  assert.equal(volume("invalid"), null);
+});
 
 test("scan settings recolor paper, strengthen faded print and optionally retain the illustration", () => {
   const input = [220,220,220,255, 128,128,128,255, 217,20,30,255];

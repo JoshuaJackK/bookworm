@@ -1,0 +1,141 @@
+import { MAX_FILE_SIZE } from "../types";
+import { labels, volume, type BookDetails } from "./classification";
+import { translate as tr } from "./i18n";
+import { extension, type ImportItem } from "./importBooks";
+
+type Link = { href: string; title?: string; type?: string; rel?: string | string[] };
+type Named = string | { name: string; position?: number };
+type Metadata = { title?: string; author?: Named | Named[]; subject?: Named[];
+  belongsTo?: { series?: Named | Named[]; collection?: Named[] } };
+type Publication = { metadata: Metadata; links: Link[] };
+type Feed = { metadata?: Metadata; publications?: Publication[]; navigation?: Link[]; groups?: Feed[]; links?: Link[] };
+export type Catalog = { title: string; url: string; navigation: Link[]; books: ImportItem[]; next?: string };
+
+const formats = new Map([
+  ["application/epub+zip", "epub"], ["application/pdf", "pdf"], ["text/plain", "txt"],
+  ["application/fb2+xml", "fb2"], ["application/x-fictionbook+xml", "fb2"],
+  ["application/x-fb2", "fb2"], ["application/vnd.comicbook+zip", "cbz"], ["application/x-cbz", "cbz"],
+]);
+
+function resolve(href: string, base?: string) {
+  if (!href || typeof href !== "string") return;
+  try {
+    const url = new URL(href, base);
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* Ignore invalid links in a feed. */ }
+}
+
+export function catalogUrl(input: string, calibre: boolean) {
+  const href = resolve(input.trim());
+  if (!href) throw new Error(tr("Укажите адрес HTTP или HTTPS без логина и пароля."));
+  const url = new URL(href);
+  url.hash = "";
+  if (calibre && !/\/opds(?:\/|$)/i.test(url.pathname)) url.pathname = url.pathname.replace(/\/?$/, "/opds");
+  return url.href;
+}
+
+async function request(href: string, book: boolean, signal?: AbortSignal) {
+  const limit = book ? MAX_FILE_SIZE : 8 * 1024 * 1024;
+  const timeout = AbortSignal.timeout(book ? 120000 : 30000);
+  const response = await fetch(href, {
+    credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: book ? {} : { Accept: "application/atom+xml, application/opds+json, application/json, application/xml" },
+  }).catch(() => { throw new Error(tr("Нет доступа к каталогу. Проверьте адрес, сеть, HTTPS и разрешения CORS.")); });
+  if (!response.ok || !response.body) throw new Error("HTTP " + response.status);
+  const type = response.headers.get("content-type") ?? "";
+  if (/^text\/html/i.test(type)) throw new Error(tr("Вместо каталога или книги получена веб-страница."));
+  const chunks: BlobPart[] = [];
+  const reader = response.body.getReader();
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if ((size += value.length) > limit) {
+      await reader.cancel();
+      throw new Error(tr(book ? "Файл больше 120 МБ." : "Страница каталога больше 8 МБ."));
+    }
+    chunks.push(value);
+  }
+  return { blob: new Blob(chunks, { type }), url: response.url || href };
+}
+
+function atom(raw: string, base: string): Feed {
+  const xml = new DOMParser().parseFromString(raw, "application/xml");
+  const root = xml.documentElement;
+  if (!["feed", "entry"].includes(root.localName) || xml.querySelector("parsererror")) throw new Error();
+  const children = (el: Element, name: string) => Array.from(el.children).filter(c => c.localName === name);
+  const text = (el: Element, name: string) => children(el, name)[0]?.textContent?.trim();
+  const baseOf = (el: Element, fallback: string) => resolve(el.getAttribute("xml:base") ?? "", fallback) ?? fallback;
+  const rootUrl = baseOf(root, base);
+  const links = (el: Element) => children(el, "link").map(link => ({
+    href: resolve(link.getAttribute("href") ?? "", baseOf(link, el === root ? rootUrl : baseOf(el, rootUrl))) ?? "",
+    type: link.getAttribute("type") ?? "", rel: link.getAttribute("rel") ?? "",
+  }));
+  const navigation: Link[] = [], publications: Publication[] = [];
+  for (const el of root.localName === "entry" ? [root] : children(root, "entry")) {
+    const title = text(el, "title");
+    const list = links(el);
+    const nav = list.find(l => /application\/(atom\+xml|opds\+json)/i.test(l.type) &&
+      !["self", "start", "up", "search", "related"].includes(l.rel));
+    if (nav && !list.some(l => l.rel.includes("/acquisition"))) navigation.push({ ...nav, title });
+    else publications.push({ links: list, metadata: {
+      title, author: children(el, "author").map(a => text(a, "name") ?? ""),
+      subject: children(el, "category").map(c => c.getAttribute("label") || c.getAttribute("term") || ""),
+      belongsTo: { series: { name: text(el, "series") ?? "", position: Number(text(el, "series_index")) } },
+    } });
+  }
+  return { metadata: { title: text(root, "title") }, navigation, publications, links: links(root) };
+}
+
+const names = (items?: Named | Named[]) => [items ?? []].flat()
+  .map(item => typeof item === "string" ? item : item.name).filter(name => typeof name === "string" && name.trim());
+const relations = (l: Link) => Array.isArray(l.rel) ? l.rel : (l.rel ?? "").split(/\s+/);
+
+function acquisition(pub: Publication, base: string): ImportItem | undefined {
+  const m = pub.metadata;
+  if (typeof m?.title !== "string" || !Array.isArray(pub.links)) return;
+  for (const link of pub.links) {
+    if (!relations(link).some(r => /^https?:\/\/opds-spec\.org\/acquisition(\/open-access)?$/.test(r))) continue;
+    const url = resolve(link.href, base);
+    if (!url) continue;
+    const ext = formats.get(link.type?.split(";")[0].trim().toLowerCase() ?? "") ??
+      new URL(url).pathname.match(extension)?.[1].toLowerCase();
+    if (!ext) continue;
+    const series = [m.belongsTo?.series ?? []].flat()[0];
+    const details: BookDetails = {
+      title: m.title.trim(), author: names(m.author).join(", "), tags: labels(names(m.subject)),
+      collections: labels(names(m.belongsTo?.collection)), series: names(series)[0],
+      seriesIndex: volume(typeof series === "object" ? series.position : null),
+    };
+    const name = m.title + "." + ext;
+    return { name, author: details.author, load: async () => {
+      const { blob } = await request(url, true);
+      return { file: new File([blob], name, { type: blob.type }), details };
+    } };
+  }
+}
+
+export async function readCatalog(href: string, signal: AbortSignal): Promise<Catalog> {
+  const { blob, url } = await request(href, false, signal);
+  const raw = (await blob.text()).trim();
+  try {
+    const feed: Feed = raw.startsWith("{") ? JSON.parse(raw) : atom(raw, url);
+    if (![feed.publications, feed.navigation, feed.groups].some(Array.isArray)) throw new Error();
+    const navigation: Link[] = [], books: ImportItem[] = [];
+    for (const group of [feed, ...(feed.groups ?? [])]) {
+      for (const link of group.navigation ?? []) {
+        const target = resolve(link.href, url);
+        if (target && typeof link.title === "string" && link.type !== "text/html")
+          navigation.push({ title: link.title, href: target });
+      }
+      for (const pub of group.publications ?? []) {
+        const item = acquisition(pub, url);
+        if (item) books.push(item);
+      }
+    }
+    const next = resolve(feed.links?.find(l => relations(l).includes("next"))?.href ?? "", url);
+    const title = feed.metadata?.title;
+    return { title: typeof title === "string" && title.trim() ? title : new URL(url).host, url, navigation, books, next };
+  } catch { throw new Error(tr("Не удалось прочитать каталог OPDS.")); }
+}

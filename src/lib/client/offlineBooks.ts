@@ -66,9 +66,10 @@ export async function openDevice() {
   async function list() {
     const keys = await db.getAllKeys("snapshots", range);
     const books: BookMeta[] = [];
-    for (const [, id] of keys) {
-      const data = await snapshot(id);
-      if (data) books.push(data.book);
+    // Bound concurrent decryption and release annotation data between batches.
+    for (let i = 0; i < keys.length; i += 16) {
+      const batch = await Promise.all(keys.slice(i, i + 16).map(([, id]) => snapshot(id)));
+      for (const data of batch) if (data) books.push(data.book);
     }
     return books;
   }

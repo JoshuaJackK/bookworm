@@ -149,8 +149,41 @@
 .case-plaque::after { right: 12px; left: auto; }
 .case-empty { position: absolute; top: 45%; width: 100%; text-align: center; font: 24px "Playfair Display", serif; }
 @media (max-width: 1020px) {
-  .case-toggle span { display: none; }
+  .case-toggle span, .collection-trigger span { display: none; }
   .case-toggle { padding: 0; width: 38px; }
+}
+@media (min-width: 1021px) {
+  .library-room .library-tools .collection-trigger {
+    width: auto;
+    gap: 7px;
+    padding-inline: 9px;
+    font-size: 15px;
+    border-radius: 8px;
+  }
+}
+@media (min-width: 681px) {
+  .collection-trigger .source-count { display: none; }
+}
+@media (max-width: 1499px) {
+  .library-tools:has(input) { padding-bottom: 48px; }
+  .library-tools input { top: auto; bottom: 3px; }
+  .library-room:has(.library-tools input) .shelf-caption { top: max(112px, 11.7%); }
+}
+.library-room select.field option { color: #ffe7bb; background: #241307; }
+.source-count {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  padding: 1px 4px;
+  border-radius: 12px;
+  background: #edcf8e;
+  color: #251507;
+  font-size: 11px;
+  line-height: 14px;
+  text-shadow: none;
+}
+@media (max-width: 680px) {
+  .library-room .source-trigger { display: none; }
 }
 @media (max-width: 767px) {
   .library-room[data-case=true] .library-tools:has(input) { padding-bottom: 48px; }
@@ -164,14 +197,14 @@
 }
 @media (max-width: 520px) {
   .library-room .library-tools .icon-btn, .library-room .case-toggle {
-    width: clamp(24px, calc((100vw - 102px) / 10), 38px);
+    width: clamp(22px, calc((100vw - 102px) / 11), 38px);
   }
   .case-toggle { height: 35px; border: none; background: none; }
   .library-room .library-tools { padding-inline: 4px; gap: 0; }
 }
 @media (max-width: 349px) {
   .library-room .library-tools > .flex { gap: 0; }
-  .library-room .library-tools [role=group] button { width: 26px; }
+  .library-room .library-tools [role=group] button { width: 24px; }
 }
 @media (max-height: 500px) {
   .case-toolbar { padding-block: 3px; }

@@ -1,6 +1,14 @@
 export const MAX_FILE_SIZE = 120 * 1024 * 1024;
 
-export interface BookMeta {
+export interface Classification {
+  collections?: string[];
+  series?: string;
+  seriesIndex?: number | null;
+  genres?: string[];
+  tags?: string[];
+}
+
+export interface BookMeta extends Classification {
   id: string;
   title: string;
   author: string;

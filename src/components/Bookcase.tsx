@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCheck, FolderInput, LibraryBig, ListChecks, X } from "lucide-react";
+import { Check, CheckCheck, FolderInput, LibraryBig, ListChecks, Tags, X } from "lucide-react";
 import { useLanguage } from "@/lib/client/i18n";
 import { shelfRows } from "@/lib/client/shelves";
 import { hashString } from "@/lib/client/textures";
@@ -20,9 +20,10 @@ type Props = {
   onScope: (scope: string | null) => void;
   onChoose: (id: string) => void;
   onMove: (ids: string[]) => void;
+  onOrganize: (ids: string[]) => void;
 };
 
-export function Bookcase({ scene, books, names, scope, selected, onScope, onChoose, onMove }: Props) {
+export function Bookcase({ scene, books, names, scope, selected, onScope, onChoose, onMove, onOrganize }: Props) {
   const { tr } = useLanguage();
   const scroll = useRef<HTMLDivElement>(null);
   const [capacity, setCapacity] = useState(0);
@@ -95,6 +96,9 @@ export function Bookcase({ scene, books, names, scope, selected, onScope, onChoo
       {selection ? <>
         <button title={tr("Выбрать все")} aria-label={tr("Выбрать все")} onClick={() => toggle(books.map(b => b.id))}>
           <CheckCheck size={18} />
+        </button>
+        <button disabled={!checked.length} onClick={() => onOrganize(checked)} aria-label={tr("Коллекции")}>
+          <Tags size={17} /><span>{tr("Коллекции")}</span>
         </button>
         <button disabled={!checked.length} onClick={() => onMove(checked)} aria-label={tr("Переместить")}>
           <FolderInput size={18} /> <span>{tr("Переместить")}</span> {checked.length || ""}

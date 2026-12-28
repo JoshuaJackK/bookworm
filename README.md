@@ -11,7 +11,7 @@ Bookworm turns a PDF, EPUB, FB2, TXT or CBZ file into a three-dimensional book y
 
 **Your book files stay on your devices.** Add the same file on another device to pick up where you left off with optional sync. [Why Bookworm keeps files local](#why-bookworm-keeps-files-local) · [Back up your library](#full-library-backup)
 
-**[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Roadmap](#roadmap) · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
+**[Open Bookworm in your browser](https://resarytrew.github.io/bookworm/)** · [Calibre, OPDS and collections](#sources-and-collections) · [Roadmap](#roadmap) · [Build history](https://github.com/resarytrew/bookworm/actions) · [Report an issue](https://github.com/resarytrew/bookworm/issues)
 
 [Tom’s Hardware covered Bookworm](https://www.tomshardware.com/software/applications/open-source-web-app-turns-pdfs-and-epubs-into-3d-books-you-can-leaf-through-in-a-browser-bookworm-supports-annotations-bookmarks-and-encrypted-multi-device-sync) on December 27, 2026. Andrew Heinzman explores the page turns, lighting, reading shortcuts and options for syncing across devices.
 
@@ -67,6 +67,31 @@ Select multiple files with **Choose books** or **+**. You can also drop them tog
 Bookworm processes the queue one file at a time and shows progress for the batch and the current file. Identical files count as duplicates even after renaming. A match in the trash returns to the shelf. Two books with the same title but different contents can coexist.
 
 An unreadable file leaves the rest of the queue running. **Stop queue** finishes the current book. **Retry skipped files** retries failed and canceled entries. Keep the tab open until the queue finishes.
+
+## Sources and collections
+
+Open **Sources** (Источники) in the library toolbar. On small screens, tap the tag icon and choose **Sources**. Choose a source below, select the books you want and press **Add**. Bookworm checks for duplicates in the [import queue](#import-several-books).
+
+| Source | How to connect |
+| --- | --- |
+| **Folder** | Select a directory to check it and its subfolders for new and changed files. |
+| **Calibre folder** | Select the root of your Calibre library. Bookworm reads titles, authors, series and tags from `metadata.opf`. It never writes to Calibre. |
+| **Calibre server** | Enter the server address, such as `http://localhost:8080`, and choose **Connect**. Bookworm adds `/opds` to the address. |
+| **OPDS catalog** | Enter an OPDS 1.x (Atom) or 2.0 (JSON) feed URL and choose **Connect**. Browse sections and pages to find books. |
+
+**Linked folders** require a browser with a directory picker on HTTPS or localhost. Bookworm checks folders when the library opens, when you return to the tab and every minute while the library is visible. A badge shows how many files are waiting for review. Choose **Check now** to rescan or grant access again. Disconnecting a source keeps imported copies in your library.
+
+When a Calibre book folder contains `metadata.opf` and multiple formats, Bookworm prefers EPUB, then FB2, PDF, CBZ and TXT. Choose **Folder** to see every supported file instead.
+
+**Network catalogs** must let the browser access both feeds and downloads without signing in. Cross-origin servers must allow CORS. An HTTPS page may block HTTP sources. Bookworm downloads the first supported direct link for each selected book.
+
+### Organize your books
+
+- **Edit one book.** Click the pencil on the shelf or in **List view**. Enter a series and volume number. Separate multiple collections, genres or tags with commas.
+- **Edit several books.** In **Shelves**, click **Choose books**, select books or entire rows, then click **Collections** (Коллекции). You can also apply filters in **Collections** and choose **Edit books together** to update all matches.
+- **Find a book.** Search by title, author, collection, series, genre or tag. Combine filters in **Collections** and click **Show books**. Selecting a series sorts its books by volume number.
+
+Book details stay on the device and are included in [full library backups](#full-library-backup). Source addresses and folder permissions stay in the current browser profile. Reconnect sources after restoring to another device.
 
 ## Reading and annotation
 
@@ -253,10 +278,11 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 - [x] [Sync reading data by SHA-256](#sync-across-devices) and retry pending changes on reconnect or the next online launch.
 - [x] [Restore reading data from JSON](#portable-backups), [recover note versions](#note-history-and-conflicts) and resolve conflicting edits.
 - [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
+- [x] [Manage large collections](#sources-and-collections) with Calibre, OPDS catalogs, linked folders, collections, series, genres and tags.
 
 ### Planned
 
-- [ ] **Manage large collections.** Connect to Calibre libraries and OPDS catalogs, detect new books in linked folders, and organize books by collection, series, genre and tag. Raise the current 120 MB limit per book.
+- [ ] Raise the current 120 MB limit per book.
 - [ ] **Recognize text in scans.** Run optical character recognition (OCR) on the reader’s device for Russian and English pages without a text layer. Let readers search, select and copy the recognized text directly on the scanned page.
 
 ## Development
@@ -281,6 +307,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
+| `node tests/collections.mjs` | After building Pages, test Calibre and OPDS fixtures, folder rescans, bulk edits and filtering 1,003 records in Chrome |
 | `node tests/history.mjs` | Check history and recovery in Chrome after building Pages. Use `firebase emulators:exec --only firestore --project demo-bookworm "node tests/history.mjs"` to include two isolated browsers with local Firestore. |
 | `node tests/formats.mjs` | After building Pages, test the lamp controls, keyboard access, reduced motion, import, page turns and reading progress across all five formats in Chrome |
 | `npm run build` | Build the Next.js server edition |

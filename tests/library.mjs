@@ -96,6 +96,8 @@ try {
     req.onsuccess = () => {
       const book = req.result.find(b => b.title === "A");
       book.lastPage = 2; book.shelf = "Scans";
+      book.series = "Atlas"; book.seriesIndex = 2;
+      book.collections = ["References"]; book.tags = ["Maps"]; book.genres = ["Travel"];
       tx.objectStore("books").put(book, book.id);
       const note = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), type: "note", page: 2,
         color: "#ee9922", data: { x: .5, y: .5, text: "Current note" } };
@@ -137,6 +139,8 @@ try {
     assert.equal(after.books.length, 2);
     assert.equal(after.books[0].lastPage, 2);
     assert.equal(after.books[0].shelf, "Scans");
+    for (const key of ["collections", "series", "seriesIndex", "genres", "tags"])
+      assert.deepEqual(after.books[0][key], original.books[0][key]);
     assert.equal(after.prefs.scanBackground, "#c4ead2");
     assert.equal(after.marks.length, 1);
     assert.equal(after.marks[0].data.text, "Current note");

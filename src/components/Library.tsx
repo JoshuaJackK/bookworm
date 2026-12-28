@@ -21,6 +21,8 @@ import {
   Search,
   ShelvingUnit,
   Trash2,
+  Tags,
+  FolderSync,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -34,7 +36,10 @@ import { BackupReminder, useBackupReminder } from "./StorageProtection";
 import { createJournal, withPending } from "@/lib/client/journal";
 import { InstallApp, useOnline } from "./OfflineApp";
 import LibraryBackup from "./LibraryBackup";
-import { droppedBooks } from "@/lib/client/importBooks";
+import { droppedBooks, type ImportItem } from "@/lib/client/importBooks";
+import { compareSeries, keyOf, matches, seriesLabel, type Filters } from "@/lib/client/classification";
+import { BulkClassification, CollectionFilters, EditClassification, editDetails } from "./Collections";
+import Sources, { useSources } from "./Sources";
 import CloudDialog from "./CloudDialog";
 import { cloudCode, basePath, readerPath, isStatic, listBooks, deleteBook, navigate, normalizeKey, patchBook, setLibraryKey, libraryKey } from "@/lib/client/api";
 import { ensureFonts } from "@/lib/client/fonts";
@@ -51,6 +56,7 @@ const SORTS = {
   added: "Недавно добавленные",
   title: "По названию",
   author: "По автору",
+  series: "По серии и номеру",
 } as const;
 
 const progress = (b: BookMeta) => (b.lastOpenedAt ? Math.round((b.lastPage / b.pageCount) * 100) : 0);
@@ -67,12 +73,17 @@ export default function Library() {
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<keyof typeof SORTS>("recent");
   const [query, setQuery] = useState<string | null>(null);
-  const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "backup" | "edit" | "delete">(null);
+  const [panel, setPanel] = useState<null | "notes" | "info" | "sync" | "backup" | "edit" | "delete" | "collections" | "sources" | "bulk">(null);
+  const sources = useSources();
+  const [filters, setFilters] = useState<Filters>({});
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
+  const filterText = Object.values(filters).filter(Boolean).join(" · ");
   const [incoming, setIncoming] = useState("");
   const online = useOnline();
   const [cloud, setCloud] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
   const [view, setView] = useState<"book" | "case" | "list" | null>(null);
+  const [listLimit, setListLimit] = useState(100);
   const [scope, setScope] = useState<string | null>(null);
   const [moveIds, setMoveIds] = useState<string[] | null>(null);
   const [moving, setMoving] = useState(false);
@@ -160,28 +171,34 @@ export default function Library() {
   const activeScope = names.some(([name]) => name === scope) ? scope : null;
   const queue = useImportQueue(async id => {
     await refresh();
+    void sources.refresh();
     if (!id) return;
     setSort("added");
     setSelected(id);
     setScope(null);
+    setFilters({});
     setQuery(null);
-    setView("book");
+    setView(shelf.current || view !== "list" ? "book" : "list");
   });
   const importing = !!queue.batch || collecting;
   const empty = books !== null && books.length === 0;
   const caseView = view === "case" && !empty && ready;
   const listView = view === "list";
+  const searched = useMemo(() => {
+    const q = keyOf(query ?? "");
+    return (books ?? []).filter(b => (activeScope === null || (b.shelf ?? "") === activeScope) &&
+      (!q || matches(b, {}, q)));
+  }, [books, query, activeScope]);
   const visible = useMemo(() => {
-    const q = (query ?? "").toLowerCase().trim();
-    const list = (books ?? []).filter((b) => (activeScope === null || (b.shelf ?? "") === activeScope) &&
-      (!q || `${b.title} ${b.author}`.toLowerCase().includes(q)));
-    return [...list].sort((a, b) => {
+    const list = searched.filter(b => matches(b, filters, ""));
+    return list.sort((a, b) => {
+      if (sort === "series") return compareSeries(a, b, language);
       if (sort === "title") return a.title.localeCompare(b.title, language);
       if (sort === "author") return a.author.localeCompare(b.author, language);
       if (sort === "added") return b.createdAt.localeCompare(a.createdAt);
       return (b.lastOpenedAt ?? b.createdAt).localeCompare(a.lastOpenedAt ?? a.createdAt);
     });
-  }, [books, query, sort, language, activeScope]);
+  }, [searched, filters, sort, language]);
 
   const current = visible.find((b) => b.id === selected) ?? visible[0] ?? null;
   const index = current ? visible.indexOf(current) : -1;
@@ -269,11 +286,14 @@ export default function Library() {
     return () => window.removeEventListener("keydown", key);
   }, [visible, index, current, panel, open, opening, inspecting, finishInspection, caseView, moveIds, importing]);
 
-  const addFiles = (files: File[]) => {
+  const startImport = (files: ImportItem[]) => {
+    setPanel(null);
     setError("");
     setInspection(null);
     void queue.start(files, activeScope ?? "");
   };
+  const addFiles = (files: File[]) => startImport(files.map(file => ({ name: file.name, load: async () => ({ file }) })));
+  const organize = (ids: string[]) => { setBulkIds(ids); setPanel("bulk"); };
 
   const addDemo = async () => {
     setCollecting(true);
@@ -292,6 +312,7 @@ export default function Library() {
       title: form.get("title"),
       author: form.get("author"),
       color: form.get("color"),
+      ...editDetails(form),
     }).catch((e) => setError((e as Error).message));
     setPanel(null);
     await refresh();
@@ -342,7 +363,7 @@ export default function Library() {
         }).catch(() => setError(tr("Не удалось прочитать содержимое книги."))).finally(() => setCollecting(false));
       }}
     >
-      <div className="contents" inert={importing || panel === "backup"}>
+      <div className="contents" inert={importing || !!panel}>
       <div aria-hidden="true" className="cabinet-light" />
       <header inert={opening || inspecting} className="library-tools relative z-20 flex items-center justify-between gap-1 p-2 sm:p-3">
         <div className="flex items-center gap-1">
@@ -354,6 +375,16 @@ export default function Library() {
             }}><ShelvingUnit size={20} /><span>{tr("Полки")}</span></button>}
           <button className="icon-btn" data-on={listView} onClick={() => setView(listView ? "book" : "list")} aria-label={tr("Список")} title={tr("Список")}>
             <List size={20} />
+          </button>
+          <button className="icon-btn collection-trigger relative" data-on={!!filterText}
+            aria-label={tr("Коллекции")} title={filterText || tr("Коллекции")}
+            onClick={() => { setSortOpen(false); setPanel(empty ? "sources" : "collections"); }}>
+            <Tags size={18} /><span className="max-w-32 truncate">{filterText || tr("Коллекции")}</span>
+            {!!sources.count && <b className="source-count">{sources.count}</b>}
+          </button>
+          <button className="icon-btn source-trigger relative" aria-label={tr("Источники")} title={tr("Источники")}
+            onClick={() => { setSortOpen(false); setPanel("sources"); }}><FolderSync size={19} />
+            {!!sources.count && <b className="source-count">{sources.count}</b>}
           </button>
           <button className="icon-btn" onClick={() => setQuery((q) => (q === null ? "" : null))} aria-label={tr("Поиск")} title={tr("Поиск")}>
             <Search size={20} />
@@ -382,8 +413,8 @@ export default function Library() {
           {query !== null && (
             <input
               autoFocus
-              className="field slidein absolute inset-x-3 top-full !w-[calc(100%-24px)] !rounded-full !py-2 text-sm md:static md:!w-64"
-              placeholder={tr("Название или автор")}
+              className="field slidein absolute inset-x-3 top-full !w-[calc(100%-24px)] !rounded-full !py-2 text-sm min-[1500px]:static min-[1500px]:!w-64"
+              placeholder={tr("Название, автор, серия, жанр или тег")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
@@ -436,14 +467,14 @@ export default function Library() {
 
       {caseView && <Bookcase key={revision} scene={scene} books={visible} names={names}
         scope={activeScope} selected={selected} onScope={name => { setScope(name); setSelected(null); }}
-        onChoose={id => { setSelected(id); setView("book"); }} onMove={setMoveIds} />}
+        onChoose={id => { setSelected(id); setView("book"); }} onMove={setMoveIds} onOrganize={organize} />}
 
       {!caseView && !inspecting && (!listView || empty) && <LampPull lit={lamp} onToggle={toggleLamp} />}
 
       {!caseView && !inspecting && !listView && current && (
         <div key={current.id} className="shelf-caption" aria-live="polite">
           <h1 title={current.title}>{current.title}</h1>
-          <p>{[current.shelf, current.author, tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")].filter(Boolean).join("  ·  ")}</p>
+          <p>{[current.shelf, current.author, seriesLabel(current), tr("{0} стр.", current.pageCount), progress(current) ? tr("прочитано {0}%", progress(current)) : tr("новая")].filter(Boolean).join("  ·  ")}</p>
           {progress(current) > 0 && <div className="shelf-progress" aria-hidden="true">
             <span style={{ width: Math.min(100, progress(current)) + "%" }} />
           </div>}
@@ -493,8 +524,8 @@ export default function Library() {
 
       {listView && !empty && (
         <ul className="thin-scroll relative z-10 mx-auto w-full max-w-3xl flex-1 space-y-2 overflow-y-auto px-4 pb-8">
-          {visible.map((b, i) => (
-            <li key={b.id} className="rise flex items-center gap-2" style={{ animationDelay: `${i * 40}ms` }}>
+          {visible.slice(0, listLimit).map((b, i) => (
+            <li key={b.id} className="rise flex items-center gap-2" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
               <button
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5"
                 onClick={() => open(b.id)}
@@ -503,15 +534,25 @@ export default function Library() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-['Playfair_Display'] text-lg">{b.title}</span>
                   <span className="block truncate text-sm text-white/45">
-                    {[b.author, tr("{0} стр.", b.pageCount)].filter(Boolean).join(" · ")}
+                    {[b.author, seriesLabel(b), tr("{0} стр.", b.pageCount)].filter(Boolean).join(" · ")}
+                  </span>
+                  <span className="block truncate text-xs text-[#ebd4a1]">
+                    {[...(b.collections ?? []), ...(b.genres ?? []), ...(b.tags ?? []).map(t => "#" + t)].join(" · ")}
                   </span>
                   <span className="mt-2 block h-1 rounded-full bg-white/10">
                     <span className="block h-full rounded-full bg-[#c4a362]" style={{ width: `${progress(b)}%` }} />
                   </span>
                 </span>
               </button>
+              <button className="icon-btn" aria-label={tr("Изменить") + " · " + b.title}
+                onClick={() => { setSelected(b.id); setPanel("edit"); }}><Pencil size={17} /></button>
             </li>
           ))}
+          {visible.length > listLimit && <li className="text-center">
+            <button className="btn-ghost" onClick={() => setListLimit(n => n + 100)}>
+              {tr("Показать ещё")} · {listLimit} / {visible.length}
+            </button>
+          </li>}
         </ul>
       )}
 
@@ -538,7 +579,7 @@ export default function Library() {
         </section>
       )}
 
-      {!caseView && !listView && !empty && books !== null && !current && <p className="shelf-caption">{tr("Ничего не найдено")}</p>}
+      {!caseView && !empty && books !== null && !current && <p className="shelf-caption">{tr("Ничего не найдено")}</p>}
       {books === null && <p className="absolute inset-x-0 top-1/2 animate-pulse text-center text-white/40">{tr("Зажигаем лампу…")}</p>}
 
       {!caseView && !inspecting && !listView && current && (
@@ -567,7 +608,24 @@ export default function Library() {
 
       </div>
       {collecting && <p role="status" className="glass fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-xl p-4">{tr("Собираем файлы…")}</p>}
-      {queue.batch && <ImportQueue batch={queue.batch} cancel={queue.cancel} close={queue.close} retry={addFiles} />}
+      {queue.batch && <ImportQueue batch={queue.batch} cancel={queue.cancel} close={queue.close} retry={startImport} />}
+      {(panel === "sources" || panel === "collections") && <Modal title={tr("Библиотека")} onClose={() => setPanel(null)}>
+        <div className="mb-4 flex gap-1 rounded-xl bg-black/30 p-1 text-sm">
+          {(["collections", "sources"] as const).map(tab => <button key={tab} aria-pressed={panel === tab}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg py-2 aria-pressed:bg-[#e8c98d] aria-pressed:text-[#241204]"
+            onClick={() => setPanel(tab)}>{tab === "collections" ? <><Tags size={16} />{tr("Коллекции")}</>
+              : <><FolderSync size={16} />{tr("Источники")}</>}</button>)}
+        </div>
+        {panel === "sources" ? <Sources sources={sources} start={startImport} /> :
+          <CollectionFilters books={searched} current={filters} organize={organize} apply={next => {
+            setFilters(next);
+            if (next.series) setSort("series");
+            setSelected(null);
+            setPanel(null);
+          }} />}
+      </Modal>}
+      {panel === "bulk" && books && <BulkClassification books={books} ids={bulkIds} refresh={refresh}
+        close={done => { setPanel(null); if (done) setRevision(r => r + 1); }} />}
       {queue.notice && !panel && <p role="status" className="glass pointer-events-none fixed left-1/2 top-16 z-40 max-w-[90vw] -translate-x-1/2 truncate rounded-full px-4 py-2 text-sm">{queue.notice}</p>}
       {panel === "backup" && <LibraryBackup last={reminder.last} onExport={reminder.exported} onClose={() => setPanel(null)} onLamp={setLamp} refresh={refresh} count={(books?.length ?? 0) + archived.length} />}
 
@@ -601,6 +659,7 @@ export default function Library() {
           <form action={saveEdit} className="space-y-3">
             <input name="title" className="field" defaultValue={current.title} placeholder={tr("Название")} required maxLength={240} />
             <input name="author" className="field" defaultValue={current.author} placeholder={tr("Автор")} maxLength={120} />
+            <EditClassification book={current} books={books ?? []} />
             <fieldset className="flex flex-wrap gap-2 py-2">
               {COVER_COLORS.map((c) => (
                 <label key={c} className="cursor-pointer">
