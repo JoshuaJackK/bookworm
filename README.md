@@ -126,6 +126,7 @@ Book details stay on the device and are included in [full library backups](#full
 | Pen, pencil, eraser | P / G / E |
 | Note, bookmark | N / B |
 | Toggle single-page focus | D |
+| Fit the whole page to the screen in focus | W |
 | Pin the current page, peek at the pinned page | F / hold Q |
 | Return after a jump | R |
 | Zoom in, zoom out, reset | + / − / 0 |
@@ -212,7 +213,7 @@ Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** o
 
 ### Focus mode
 
-Choose **Single page** (Одна страница) or press **D** to read one page at a time with the original layout. Scroll with **↑ / ↓**, turn one page with **← / →**, zoom with **+ / −** and reset the scale with **0**. **Esc** returns to the spread containing the current page. Each book remembers its zoom and scroll position in this browser.
+Choose **Single page** (Одна страница) or press **D** to read one page at a time with the original layout. Scroll with **↑ / ↓**, turn one page with **← / →**, zoom with **+ / −** (30% to 400%) and reset the scale with **0**. Press **W** or the **Fit the screen** button to show the whole page at once. The page stays fitted when the window size changes or the controls are hidden; **+**, **−** or **0** switch fitting off. **Esc** returns to the spread containing the current page. Each book remembers its zoom, fit and scroll position in this browser.
 
 Press **N** and tap the page to write a note. Tap an existing note to edit or delete it. Highlights, underlines, drawings, the eraser and undo history are shared with the 3D book. Press **V** to return to the hand tool.
 
