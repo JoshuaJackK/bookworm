@@ -7,7 +7,7 @@ import { Outbox, overlay } from "../src/lib/client/outbox.ts";
 import { backup, restore, fingerprint } from "../src/lib/client/backup.ts";
 import { regionAt } from "../src/lib/client/smartZoom.ts";
 import { mapBlock } from "../src/lib/client/bookMap.ts";
-import { sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
+import { lightEffects, LIGHTS, sanitize, SOUND_CHANNELS, soundLevel } from "../src/lib/client/settings.ts";
 import { dragTurn, gutterX, hinge, pageBow, pageHeight, pageSpan, pageStacks, turnBatches } from "../src/lib/three/pageShape.ts";
 import { adjustScan } from "../src/lib/client/scans.ts";
 import { bookHash, source, chunkSize } from "../src/lib/client/bookSource.ts";
@@ -32,6 +32,21 @@ test("volumes sort numerically, including zero, fractional and missing numbers",
   books.push({ title: "Other" });
   assert.deepEqual(books.sort((a,b) => compareSeries(a,b,"en")).map(b => b.title), ["0","2","2.5","10","","Other"]);
   assert.equal(volume("invalid"), null);
+});
+
+test("the default lamp is centered and steady, and even lighting ignores motion preferences", () => {
+  const settings = sanitize({});
+  assert.equal(LIGHTS[settings.light].pos[0], 0);
+  assert.deepEqual(lightEffects(settings), { follow: false, flicker: 0 });
+  const custom = sanitize({ followLamp: true, flickering: true });
+  assert.equal(lightEffects(custom).follow, true);
+  assert.deepEqual(lightEffects({ ...custom, light: "even" }), { follow: false, flicker: 0 });
+  for (const light of ["candle", "fire"]) {
+    const lit = { ...custom, light };
+    assert.ok(lightEffects(lit).flicker > 0);
+    assert.equal(lightEffects({ ...lit, flickering: false }).flicker, 0);
+    assert.equal(lightEffects({ ...lit, reducedMotion: true }).flicker, 0);
+  }
 });
 
 test("scan settings recolor paper, strengthen faded print and optionally retain the illustration", () => {

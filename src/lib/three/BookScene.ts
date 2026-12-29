@@ -8,7 +8,7 @@ import { boardLining, highlighter } from "./bookDetails";
 import type { Annotation } from "@/lib/types";
 import type { PageStore } from "@/lib/client/pageStore";
 import { selectionData, rectsForRange, Word, wordAt } from "@/lib/client/pdf";
-import { LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
+import { lightEffects, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 import { candleHolder, deskMaterial, fountainPen } from "./desk";
 import { giltCover, jacket } from "@/lib/client/binding";
 import { cloth, frontCover, makeCanvas, pageEdges } from "@/lib/client/textures";
@@ -16,6 +16,8 @@ import { inkAt, inkDistance, strokeData } from "@/lib/client/inkBounds";
 import { beginStroke, playFlip, playSettle, playThud, toolTouch } from "@/lib/client/sound";
 
 export type Tool = "hand" | "highlight" | "underline" | "pen" | "pencil" | "eraser" | "note";
+
+const TURN_EDGE = 0.30; // Fraction of each page available for a single-click turn.
 
 export interface BookEvents {
   onSpread: (spread: number, page: number, single: boolean) => void;
@@ -364,8 +366,9 @@ export class BookScene {
     this.ambient.color.set(l.ambient);
     this.lamp.color.set(l.key);
     if (s.warmth) this.lamp.color.lerp(new THREE.Color(s.warmth > 0 ? "#ff8a2a" : "#8fbcff"), Math.abs(s.warmth) * 0.6);
-    this.lamp.angle = s.followLamp ? 0.59 : l.spot;
-    this.lamp.penumbra = s.followLamp ? 1 : 0.83;
+    const { follow } = lightEffects(s);
+    this.lamp.angle = follow ? 0.59 : l.spot;
+    this.lamp.penumbra = follow ? 1 : 0.83;
     this.desk.update(s);
     this.scene.background = new THREE.Color(ROOMS[s.room].bg);
   }
@@ -504,7 +507,6 @@ export class BookScene {
     this.cancelInk();
     if (this.open < 0.95) return;
     if (this.single && (this.currentPage + dir < 1 || this.currentPage + dir > this.store.count)) return;
-    if (this.zoomTarget > 1.6) this.panTarget.set(0, dir > 0 ? this.panTarget.y : 0);
     if (this.settings.reducedMotion) {
       const target = this.spread + dir;
       if (this.single) this.goTo(this.currentPage + dir);
@@ -683,7 +685,7 @@ export class BookScene {
     if (this.spread + dir < 0 || this.spread + dir > this.maxSpread) return;
     if (this.single && this.focusRight !== (dir === 1)) return;
     const distance = 1 - this.edgeness(hit);
-    if (distance >= 0.19) return;
+    if (distance >= TURN_EDGE) return;
     if (this.preview && this.preview.dir !== dir) this.cancelPreview();
     if (!this.preview) {
       const front = this.spread * 2 + dir;
@@ -694,7 +696,7 @@ export class BookScene {
     const corner = 1 - THREE.MathUtils.smoothstep(Math.min(hit.y, 1 - hit.y) * this.PH, 0, 0.33);
     this.gripTarget = (1 - 2 * hit.y) ** 3;
     if (this.preview.cornerLift === 0) this.preview.grip = this.gripTarget;
-    this.liftTarget = (0.13 + 0.59 * corner) * (1 - THREE.MathUtils.smoothstep(distance, 0.01, 0.19));
+    this.liftTarget = (0.13 + 0.59 * corner) * (1 - THREE.MathUtils.smoothstep(distance, 0.01, TURN_EDGE));
   }
 
   private updatePreview(dt: number) {
@@ -1031,15 +1033,15 @@ export class BookScene {
 
   private updateLight(dt: number) {
     const l = LIGHTS[this.settings.light];
-    const t = this.settings.reducedMotion ? 0 : this.time;
-    const flick = l.flicker
-      ? 1 + l.flicker * (Math.sin(t * 11) * 0.035 + Math.sin(t * 23.7) * 0.025 + Math.sin(t * 5.3) * 0.04)
+    const { follow, flicker } = lightEffects(this.settings);
+    const t = flicker ? this.time : 0;
+    const flick = flicker
+      ? 1 + flicker * (Math.sin(t * 11) * 0.035 + Math.sin(t * 23.7) * 0.025 + Math.sin(t * 5.3) * 0.04)
       : 1;
     const target = new THREE.Vector3(l.pos[0], l.pos[1], l.pos[2]);
-    const follow = this.settings.followLamp;
     const aim = follow ? this.pointer : new THREE.Vector3();
     if (follow) target.set(aim.x - 0.24, aim.y + 0.32, 1.58);
-    if (l.flicker) target.x += Math.sin(t * 9) * 0.012 * l.flicker;
+    if (flicker) target.x += Math.sin(t * 9) * 0.012 * flicker;
     const axis = this.lamp.target.position;
     if (this.lamp.position.distanceToSquared(target) > 0.000001 || axis.distanceToSquared(aim) > 0.000001) {
       const blend = this.settings.reducedMotion || !this.time ? 1 : 1 - Math.exp(-dt * (follow ? 11 : 5));
@@ -1106,7 +1108,7 @@ export class BookScene {
       const point = this.bookPlanePoint(0.04);
       if (!point) return null;
       const x = Math.abs(point.x);
-      if (x < 0.81 || x > 1.045 || Math.abs(point.y) > this.PH / 2 + 0.045) return null;
+      if (x < 1 - TURN_EDGE || x > 1.08 || Math.abs(point.y) > this.PH / 2 + 0.08) return null;
       return {
         page: point.x < 0 ? this.shownLeft : this.shownRight,
         x: clamp(point.x < 0 ? 1 - x : x, 0, 1),
@@ -1360,9 +1362,11 @@ export class BookScene {
     if (g.kind === "maybe" && Math.hypot(dx, dy) > 7) {
       g.moved = true;
       const h = g.hit;
-      const fromEdge = !!h && this.edgeness(h) > 0.8;
-      if (this.zoomTarget > 1.05 && !fromEdge) g.kind = "pan";
-      else if (Math.abs(dx) > Math.abs(dy) * 0.6) {
+      // Keep the gesture tied to the original surface, even after crossing its edge.
+      if (!h) {
+        if (this.zoomTarget <= 1.05) return;
+        g.kind = "pan";
+      } else if (Math.abs(dx) > Math.abs(dy) * 0.6) {
         const dir = dx < 0 ? 1 : -1;
         if (this.settings.reducedMotion) {
           if (Math.abs(dx) < 32) return;
@@ -1379,18 +1383,18 @@ export class BookScene {
         const sheet = this.beginTurn(dir);
         if (sheet) {
           sheet.mode = "drag";
-          if (!sheet.cornerLift) sheet.grip = h ? 1 - h.y * 2 : 0;
+          if (!sheet.cornerLift) sheet.grip = 1 - h.y * 2;
           g.kind = "turn";
           g.sheet = sheet;
           const origin = this.planeX(g.sx, g.sy);
-          g.drag = { origin, start: sheet.t, reach: h ? this.edgeness(h) * 0.95 : 0.95 };
+          g.drag = { origin, start: sheet.t, reach: this.edgeness(h) * 0.95 };
         }
       }
     }
 
     if (g.kind === "turn" && g.sheet && g.drag) {
       const sheet = g.sheet;
-      const distance = g.drag.origin - this.planeX(e.clientX, e.clientY);
+      const distance = (g.drag.origin - this.planeX(e.clientX, e.clientY)) * this.zoom;
       const t = dragTurn(g.drag.start, distance, g.drag.reach);
       const now = performance.now();
       const dt = clamp((now - sheet.lastMove) / 1000, 0.008, 0.08);
@@ -1438,7 +1442,7 @@ export class BookScene {
     this.previewCorner(h);
     let cursor = "default";
     if (h && this.noteAt(h)) cursor = "pointer";
-    else if (h && this.edgeness(h) > 0.82) cursor = "grab";
+    else if (h) cursor = "grab";
     else if (this.zoomTarget > 1.05) cursor = "move";
     this.renderer.domElement.style.cursor = cursor;
   }
@@ -1512,7 +1516,7 @@ export class BookScene {
         });
         return;
       }
-      if (this.tool === "hand" && this.zoomTarget < 1.05 && this.edgeness(h) > 0.82) {
+      if (this.tool === "hand" && this.edgeness(h) >= 1 - TURN_EDGE) {
         this.turn(h.page === this.shownLeft ? -1 : 1);
         return;
       }

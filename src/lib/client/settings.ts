@@ -10,7 +10,8 @@ export const PAPERS = {
 
 export const LIGHTS = {
   day: { name: "День у окна", ambient: "#dfe8ff", ambientI: 1.9, key: "#fff6e8", keyI: 1.55, pos: [-2.2, 1.2, 3], spot: 1.35, flicker: 0 },
-  lamp: { name: "Настольная лампа", ambient: "#b7bdc9", ambientI: 1.12, key: "#ffe6c4", keyI: 2.92, pos: [-1.3, 0.9, 2.1], spot: 0.72, flicker: 0 },
+  lamp: { name: "Настольная лампа", ambient: "#b7bdc9", ambientI: 1.12, key: "#ffe6c4", keyI: 2.92, pos: [0, 0.65, 2.9], spot: 1.24, flicker: 0 },
+  even: { name: "Равномерное", ambient: "#ffffff", ambientI: 2.55, key: "#fffaf2", keyI: 0.72, pos: [0, 0, 4], spot: 1.4, flicker: 0 },
   candle: { name: "Свеча", ambient: "#ada1a0", ambientI: 0.92, key: "#ffbd78", keyI: 3.35, pos: [1.5, 0.5, 1.4], spot: 0.9, flicker: 1 },
   fire: { name: "У камина", ambient: "#bb9d94", ambientI: 0.98, key: "#ffa568", keyI: 3.4, pos: [2.4, -0.8, 1.6], spot: 1.2, flicker: 0.6 },
   moon: { name: "Лунная ночь", ambient: "#9aacc8", ambientI: 0.95, key: "#b1cffc", keyI: 2.1, pos: [-2, 1.6, 2.2], spot: 1.1, flicker: 0 },
@@ -48,6 +49,7 @@ export interface Settings {
   brightness: number;
   warmth: number;
   followLamp: boolean;
+  flickering: boolean;
   tilt: number;
   sound: boolean;
   audioEnabled: boolean;
@@ -75,7 +77,8 @@ export const DEFAULT_SETTINGS: Settings = {
   room: "walnut",
   brightness: 1,
   warmth: 0,
-  followLamp: true,
+  followLamp: false,
+  flickering: true,
   tilt: 16,
   sound: true,
   audioEnabled: true,
@@ -93,6 +96,13 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 const LOCAL = "folio.settings";
+
+export function lightEffects(s: Settings) {
+  return {
+    follow: s.light !== "even" && s.followLamp,
+    flicker: s.reducedMotion || !s.flickering ? 0 : LIGHTS[s.light].flicker,
+  };
+}
 
 export function soundLevel(s: Settings, channel: SoundChannel) {
   if (!s.audioEnabled || s.mix[channel]?.muted) return 0;
@@ -115,6 +125,8 @@ export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
   s.scanContrast = Number.isFinite(s.scanContrast) ? Math.max(.5, Math.min(2, s.scanContrast)) : DEFAULT_SETTINGS.scanContrast;
   if (typeof s.scanBackground !== "string" || !/^#[a-f0-9]{6}$/i.test(s.scanBackground)) s.scanBackground = "";
   if (typeof s.reducedMotion !== "boolean") delete s.reducedMotion;
+  s.followLamp = s.followLamp === true;
+  if (typeof s.flickering !== "boolean") s.flickering = DEFAULT_SETTINGS.flickering;
   if (raw?.toolSound === undefined) s.toolSound = s.sound;
   s.audioEnabled = raw?.audioEnabled !== false;
   s.volume = level(s.volume, DEFAULT_SETTINGS.volume);
@@ -133,7 +145,10 @@ export function sanitize(raw: Partial<Settings> | null | undefined): Settings {
 
 export function localSettings(): Settings {
   try {
-    return sanitize(JSON.parse(localStorage.getItem(LOCAL) ?? "null"));
+    const saved = JSON.parse(localStorage.getItem(LOCAL) ?? "null");
+    // Older audio saves included the old lamp default. Explicit book preferences apply later.
+    if (saved?.followLamp === true && saved.flickering === undefined) saved.followLamp = false;
+    return sanitize(saved);
   } catch {
     return DEFAULT_SETTINGS;
   }

@@ -395,24 +395,6 @@ export class PageStore {
     ctx.fillStyle = p.paper;
     ctx.fillRect(0, 0, W, H);
 
-    if (p.age > 0) {
-      const g = ctx.createRadialGradient(W / 2, H / 2, W * 0.35, W / 2, H / 2, H * 0.68);
-      g.addColorStop(0, "rgba(120,80,30,0)");
-      g.addColorStop(1, `rgba(110,70,25,${0.2 * p.age})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, W, H);
-      const r = rng(e.n * 97 + 13);
-      for (let i = 0; i < 70 * p.age; i++) {
-        const edge = r() > 0.4;
-        const x = edge ? (r() > 0.5 ? r() * W * 0.07 : W - r() * W * 0.07) : r() * W;
-        const y = r() * H;
-        const rad = 1 + r() * r() * (i < 4 ? 40 : 6);
-        ctx.fillStyle = `rgba(130,85,35,${0.04 + r() * 0.1})`;
-        ctx.beginPath();
-        ctx.arc(x, y, rad, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
     if (!p.dark && e.n > 0 && e.n <= this.count) {
       const reverse = this.entries.get(left ? e.n - 1 : e.n + 1)?.reversePrint;
       if (reverse) {

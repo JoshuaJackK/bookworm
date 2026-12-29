@@ -136,11 +136,42 @@ async function check(ext, buffer) {
       assert.ok(await canvas.evaluate(el => el.isConnected));
     }
     const motion = page.getByRole("switch", { name: "Меньше движения" });
+    const follow = page.getByRole("switch", { name: "Лампа следует за курсором" });
+    const flicker = page.getByRole("switch", { name: "Мерцание" });
+    assert.equal(await follow.getAttribute("aria-checked"), "false");
+    await follow.click();
+    await page.getByRole("button", { name: "Свеча", exact: true }).click();
+    assert.ok(await flicker.isDisabled());
+    assert.equal(await flicker.getAttribute("aria-checked"), "false");
     await motion.click();
     await page.getByText("Скорость перелистывания").waitFor();
+    assert.equal(await flicker.getAttribute("aria-checked"), "true");
+    await flicker.click();
+    await page.getByRole("button", { name: "Равномерное" }).click();
+    assert.ok(await flicker.isDisabled());
+    assert.ok(await follow.isDisabled());
+    assert.equal(await follow.getAttribute("aria-checked"), "false");
+    await page.getByRole("button", { name: "Свеча", exact: true }).click();
+    assert.equal(await flicker.getAttribute("aria-checked"), "false");
+    assert.equal(await follow.getAttribute("aria-checked"), "true");
+    await follow.click();
+    await page.getByRole("button", { name: "Настольная лампа" }).click();
     await motion.click();
     await page.getByText("Мгновенное перелистывание").waitFor();
     await page.keyboard.press("Escape");
+    // At 130% zoom, a drag from the middle of the left page must turn it, not pan.
+    await page.keyboard.press("Equal");
+    await frames(4);
+    await page.mouse.move(290, 245);
+    await page.mouse.down();
+    await page.mouse.move(420, 245, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector("span.tabular-nums")?.textContent.startsWith("1"));
+    await page.keyboard.press("0");
+    await frames(4);
+    // About a quarter of the page width in from the right edge.
+    await page.mouse.click(555, 245);
+    await page.waitForFunction(() => document.querySelector("span.tabular-nums")?.textContent === "2–3");
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.keyboard.press("i");
     await page.getByLabel("Показать панели (I)").click();

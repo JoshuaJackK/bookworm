@@ -5,7 +5,7 @@ import { useLanguage } from "@/lib/client/i18n";
 import { BookOpen, Headphones, Keyboard, LampDesk, Layers, MousePointer2, Play, Type, type LucideIcon, Volume2, VolumeX, X } from "lucide-react";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { playFlip, playThud, beginStroke, toolTouch } from "@/lib/client/sound";
-import { soundLevel, type SoundChannel, FONTS, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
+import { lightEffects, soundLevel, type SoundChannel, FONTS, LIGHTS, PAPERS, ROOMS, Settings } from "@/lib/client/settings";
 
 function Section({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
   return (
@@ -57,9 +57,9 @@ function Slider(p: { label: string; value: number; min: number; max: number; ste
   );
 }
 
-function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ label, on, onChange, disabled }: { label: string; on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <button className="mt-2 flex w-full cursor-pointer items-center justify-between gap-2 py-1 text-left text-[13px] text-white/85" onClick={() => onChange(!on)} role="switch" aria-checked={on}>
+    <button className="mt-2 flex w-full cursor-pointer items-center justify-between gap-2 py-1 text-left text-[13px] text-white/85 disabled:cursor-default disabled:opacity-60" disabled={disabled} onClick={() => onChange(!on)} role="switch" aria-checked={on}>
       {label}
       <span className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-[#c4a362]" : "bg-white/15"}`}>
         <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-4.5" : "left-0.5"}`} />
@@ -129,7 +129,8 @@ export function PaperSwatches({ s, update }: { s: Settings; update: (p: Partial<
 }
 
 const GESTURES = [
-  ["↔", "Свайп, клик по краю или потяните страницу за край"],
+  ["↔", "Потяните страницу вбок или нажмите на её внешний край"],
+  ["✥", "При увеличении двигайте книгу за свободное место на столе"],
   ["◉", "Клик в центре — скрыть или показать кнопки"],
   ["⤢", "Колесо, щипок или двойной клик — приблизить"],
   ["𝐀", "Для выделения текста выберите маркер или подчёркивание на нижней панели"],
@@ -329,7 +330,9 @@ export default function SettingsPanel({
               <Chips value={s.light} options={Object.entries(LIGHTS).map(([k, l]) => [k as Settings["light"], tr(l.name)])} onChange={(light) => update({ light })} />
               <Slider label={tr("Яркость")} min={0.35} max={1.6} step={0.05} value={s.brightness} show={`${Math.round(s.brightness * 100)}%`} onChange={(brightness) => update({ brightness })} />
               <Slider label={tr("Теплота")} min={-1} max={1} step={0.05} value={s.warmth} show={s.warmth > 0.02 ? tr("теплее") : s.warmth < -0.02 ? tr("холоднее") : tr("нейтрально")} onChange={(warmth) => update({ warmth })} />
-              <Toggle label={tr("Лампа следует за курсором")} on={s.followLamp} onChange={(followLamp) => update({ followLamp })} />
+              <Toggle label={tr("Лампа следует за курсором")} on={lightEffects(s).follow} disabled={s.light === "even"} onChange={(followLamp) => update({ followLamp })} />
+              <Toggle label={tr("Мерцание")} on={!!lightEffects(s).flicker} disabled={s.reducedMotion || !LIGHTS[s.light].flicker} onChange={(flickering) => update({ flickering })} />
+              <p className="text-xs text-white/65">{tr("Мерцание доступно для свечи и камина, когда выключено «Меньше движения».")}</p>
             </Section>
             <Section icon={Layers} title={tr("Стол")}>
               <Chips value={s.room} options={Object.entries(ROOMS).map(([k, r]) => [k as Settings["room"], tr(r.name)])} onChange={(room) => update({ room })} />

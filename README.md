@@ -34,7 +34,7 @@ Follow a 189-page physics textbook from import to the next reading session. The 
 
 1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Use the language menu on the shelf or in the reader settings to choose **English** (default), **Русский**, **Español**, **Deutsch**, **Italiano** or **Français**. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
 2. Drag [supported files](#supported-formats) onto the shelf or select **Choose books** (Выбрать книги). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is in Russian when the interface is in Russian and in English otherwise.
-3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
+3. Select **Open book** (Открыть книгу) to start reading. Drag a page sideways or use the arrow keys to turn it.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
 ## The classic library
@@ -136,11 +136,13 @@ Book details stay on the device and are included in [full library backups](#full
 
 ## Turning pages in 3D
 
-Select the hand tool (**V**) and move the pointer near an outer corner to lift it. Drag across the binding to turn the page. You can catch a single page while it’s moving and pull it back. For instant turns, enable **Reduce motion**.
+Select the hand tool (**V**) and drag sideways from anywhere on a page, even when zoomed in. You can also click or tap the outer 30% of either page to turn it. Moving the pointer near an outer corner lifts it. You can catch a single page while it’s moving and pull it back. For instant turns, enable **Reduce motion**.
 
 Each sheet has two sides. In a 34-page book, all 17 sheets start on the right, with just the inside cover on the left. Turn to pages 2–3 and one sheet rests on the left, leaving 16 on the right. For very thick books, Bookworm limits the total height of the stack while keeping both sides in proportion.
 
-Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The desk stays still as you tilt the book or move the pointer. The lamp follows the pointer by default. Turn off **Follow the pointer** to keep the light in place.
+Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The desk lamp stays centered over the spread by default. Enable **Follow the pointer** to aim it with your mouse. **Even lighting** keeps both pages evenly lit and ignores pointer movement.
+
+Switch off **Flickering** to steady the candle and fireplace without changing page animations. **Reduce motion** automatically stops flickering. The reader remembers your choices for each book.
 
 ## Reading scans
 
@@ -204,7 +206,7 @@ Keep a map, glossary or figure close while reading another chapter. Press **F** 
 
 ## Smart zoom
 
-Select the hand tool (**V**) and double-click or double-tap inside a page. Bookworm uses nearby text and whitespace to find the column or figure under the pointer. On scans it looks for gaps in the page image. The original layout stays intact. Scroll or drag to follow a column. Double-tap again or press **0** to reset. **Esc** resets zoom before leaving the reader when no panel or tool is active.
+Select the hand tool (**V**) and double-click or double-tap inside a page, away from the outer edge. Bookworm uses nearby text and whitespace to find the column or figure under the pointer. On scans it looks for gaps in the page image. The original layout stays intact. Scroll, move two fingers together on the screen or drag an empty area of the desk to follow a column. Double-tap again or press **0** to reset. **Esc** resets zoom before leaving the reader when no panel or tool is active.
 
 Dense layouts and low-contrast scans can fool the detector. Use **+**, **−** or pinch to adjust the view manually. Tap the outer edge of the sheet to turn pages.
 
