@@ -2,7 +2,7 @@
 
 import { useLanguage } from "@/lib/client/i18n";
 import { Type, X } from "lucide-react";
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
 import { findRange, paragraphs, type Word } from "@/lib/client/pdf";
 import { toolTouch } from "@/lib/client/sound";
@@ -180,6 +180,7 @@ export default function ReadingMode({
 }) {
   const { tr } = useLanguage();
   const [from, setFrom] = useState(start);
+  const language = useSyncExternalStore(store.scans.subscribe, store.scanLanguage);
   const [to, setTo] = useState(Math.min(store.count, start + 3));
   const [page, setPage] = useState(start);
   const [panel, setPanel] = useState(false);
@@ -241,7 +242,7 @@ export default function ReadingMode({
             </button>
           )}
           {Array.from({ length: to - from + 1 }, (_, i) => from + i).map((n) => (
-            <PageText key={n} n={n} store={store} settings={settings} notes={annotations.filter((a) => a.page === n)} />
+            <PageText key={language + n} n={n} store={store} settings={settings} notes={annotations.filter((a) => a.page === n)} />
           ))}
           {to < store.count ? (
             <button className="mx-auto block cursor-pointer text-sm underline opacity-60" onClick={() => setTo((t) => Math.min(store.count, t + 3))}>

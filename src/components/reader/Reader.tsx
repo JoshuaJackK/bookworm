@@ -1,6 +1,6 @@
 "use client";
 
-import { useLanguage } from "@/lib/client/i18n";
+import { translate, useLanguage } from "@/lib/client/i18n";
 import {
   Bookmark,
   BookOpenText,
@@ -165,7 +165,7 @@ export default function Reader({ id }: { id: string }) {
       digest.current = crypto.subtle ? await bookHash(input) : "";
       if (dead) return;
       if (data.book.sha256 && digest.current && data.book.sha256 !== digest.current)
-        throw new Error(tr("Файл книги повреждён."));
+        throw new Error(translate("Файл книги повреждён."));
       const doc = await openBook(input);
       if (dead || !host.current) return void doc.pdf?.loadingTask.destroy();
       pages = new PageStore(doc, data.book, settingsRef.current.paper ?? localSettings().paper);
@@ -229,7 +229,7 @@ export default function Reader({ id }: { id: string }) {
       pages?.dispose();
       clearTimeout(flashTimer.current);
     };
-  }, [id, snapshot, tr]);
+  }, [id, snapshot]);
 
   useEffect(() => { store?.refreshEndpaper(); }, [store, tr]);
   useLayoutEffect(() => scene.current?.setReading(reading || sheetOpen), [reading, sheetOpen, store]);

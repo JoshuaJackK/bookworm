@@ -28,7 +28,9 @@ async function openLibrary(errors) {
     if (!body) return route.fulfill({ status: 404 });
     return route.fulfill({ body, contentType: mime[path.split(".").at(-1)] || "application/octet-stream" });
   });
-  await page.addInitScript(() => localStorage.setItem("bookworm.language", "ru"));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("bookworm.language")) localStorage.setItem("bookworm.language", "ru");
+  });
   await page.goto(base);
   await page.getByText("Поставить на полку демо-книгу").waitFor();
   return page;
@@ -39,6 +41,12 @@ async function check(ext, buffer) {
   console.log("Checking", ext);
   const errors = [];
   const page = await openLibrary(errors);
+  if (ext === "txt") {
+    await page.getByLabel("Язык интерфейса").selectOption("es");
+    await page.reload();
+    await page.getByText("Elegir libros", { exact: true }).waitFor();
+    await page.getByLabel("Idioma de la interfaz").selectOption("ru");
+  }
   if (ext === "epub") {
     await page.locator("input[type=file]").first().setInputFiles({
       name: "Соседняя книга.txt", mimeType: "text/plain", buffer: Buffer.from(text),
@@ -116,6 +124,17 @@ async function check(ext, buffer) {
     const reader = page.locator("main");
     assert.equal(await reader.getAttribute("data-reduced-motion"), "true");
     await page.getByLabel("Свет и настройки").click();
+    const canvas = await reader.locator("canvas").first().elementHandle();
+    const language = reader.locator("aside select");
+    for (const [code, title] of Object.entries({
+      en: "Settings", es: "Ajustes", de: "Einstellungen", it: "Impostazioni", fr: "Réglages", ru: "Настройки",
+    })) {
+      await language.selectOption(code);
+      await reader.getByRole("heading", { name: title, exact: true }).waitFor();
+      await page.locator(`html[lang="${code}"]`).waitFor({ state: "attached" });
+      assert.equal(await count.innerText(), "2–3");
+      assert.ok(await canvas.evaluate(el => el.isConnected));
+    }
     const motion = page.getByRole("switch", { name: "Меньше движения" });
     await motion.click();
     await page.getByText("Скорость перелистывания").waitFor();

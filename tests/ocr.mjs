@@ -1,4 +1,4 @@
-// Run after npm run build:pages with Playwright Chromium installed.
+// Run after npm run build:pages. Set BOOKWORM_BROWSER_CHANNEL=chrome for installed Chrome.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
@@ -6,7 +6,7 @@ import { PDFDocument } from "pdf-lib";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { zipSync } from "fflate";
 
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ channel: process.env.BOOKWORM_BROWSER_CHANNEL, args: ["--enable-unsafe-swiftshader"] });
 const base = "http://localhost/bookworm/";
 const mime = { js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html",
   txt: "text/x-component", wasm: "application/wasm", woff2: "font/woff2", png: "image/png", webp: "image/webp" };
@@ -51,6 +51,7 @@ async function check(name, buffer, count = 1) {
   page.setDefaultTimeout(90000);
   const errors = [];
   let workers = 0;
+  const models = [];
   // Hold worker startup until after a page turn, even on fast machines.
   const gate = Promise.withResolvers();
   page.on("pageerror", e => errors.push(e.message));
@@ -58,6 +59,7 @@ async function check(name, buffer, count = 1) {
     const url = route.request().url().split("?")[0];
     if (!url.startsWith(base)) return route.abort();
     const path = url.slice(base.length) + (url.endsWith("/") ? "index.html" : "");
+    if (path.endsWith(".traineddata.gz")) models.push(path);
     if (path === "ocr/worker.min.js") {
       workers++;
       if (count > 1) await gate.promise;
@@ -76,10 +78,23 @@ async function check(name, buffer, count = 1) {
   await search.fill("библиотека");
   await page.getByText("Совпадений нет.").waitFor();
   await page.getByText("Вся книга", { exact: true }).click();
+  const recognition = page.getByRole("combobox", { name: "Язык распознавания" });
   if (count > 1) {
+    assert.ok(await recognition.isDisabled());
     const badge = page.getByLabel("Поиск", { exact: true }).locator("span");
     await page.getByText("Свернуть и читать").click();
     await badge.waitFor();
+    // Switching languages must keep the same recognition job running.
+    await page.getByLabel("Свет и настройки").click();
+    const language = page.locator("aside select");
+    for (const [code, progress] of Object.entries({
+      es: "Reconociendo texto · 0 de 3", de: "Texterkennung · 0 von 3",
+      it: "Riconoscimento · 0 di 3", fr: "Reconnaissance · 0 sur 3", ru: "Распознавание · 0 из 3",
+    })) {
+      await language.selectOption(code);
+      await page.getByTitle(progress, { exact: true }).waitFor();
+    }
+    await page.locator("aside").getByLabel("Закрыть", { exact: true }).click();
     await page.getByLabel("Вперёд", { exact: true }).click();
     await page.getByText("2–3", { exact: true }).waitFor();
     await page.getByLabel("Поиск", { exact: true }).click();
@@ -125,6 +140,49 @@ async function check(name, buffer, count = 1) {
   await page.mouse.up();
   await copy.click();
   assert.match(await clipboard(), /^public library$/i);
+  if (name.endsWith(".pdf")) {
+    await page.getByRole("dialog").getByText("Закрыть").click();
+    assert.equal(await recognition.inputValue(), "rus+eng");
+    for (const [code, term] of Object.entries({
+      rus: "библиотека", eng: "library", spa: "español", deu: "Straße", ita: "città", fra: "bibliothèque",
+    })) {
+      console.log("Recognizing", code, term);
+      const before = models.length;
+      await recognition.selectOption(code);
+      await page.getByText("Сохранено на устройстве: 0 стр.").waitFor();
+      await page.getByText("Совпадений нет.").waitFor();
+      await search.fill(term);
+      await page.getByText("Стр. 1", { exact: true }).click();
+      await page.getByText("Страниц с текстом: 1 из 1").waitFor();
+      assert.deepEqual(models.slice(before), [`ocr/${code}.traineddata.gz`]);
+      await page.locator("aside mark").filter({ hasText: term }).waitFor();
+      await page.getByText("Текст скана · стр. 1").click();
+      await copy.click();
+      assert.ok((await clipboard()).toLowerCase().includes(term.toLowerCase()));
+      await page.getByRole("dialog").getByText("Закрыть").click();
+    }
+    const done = workers;
+    await page.reload();
+    await page.getByLabel("Поиск", { exact: true }).click();
+    assert.equal(await recognition.inputValue(), "fra");
+    await search.fill("bibliothèque");
+    await page.locator("aside mark").filter({ hasText: "bibliothèque" }).waitFor();
+    const pending = page.waitForEvent("download");
+    await page.getByText("Скачать PDF с текстовым слоем", { exact: true }).click();
+    const bytes = await readFile(await (await pending).path());
+    const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
+    try {
+      const { items } = await (await pdf.getPage(1)).getTextContent();
+      assert.match(items.map(item => item.str).join(" "), /bibliothèque/i);
+    } finally { await pdf.loadingTask.destroy(); }
+    await recognition.selectOption("spa");
+    await search.fill("español");
+    await page.locator("aside mark").filter({ hasText: "español" }).waitFor();
+    await recognition.selectOption("rus+eng");
+    await search.fill("библиотека");
+    await matches.first().waitFor();
+    assert.equal(workers, done);
+  }
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -142,6 +200,10 @@ try {
     ctx.font = "48px Arial";
     ctx.fillText("Городская библиотека", 90, 160);
     ctx.fillText("The public library", 90, 250);
+    ctx.fillText("Un libro en español", 90, 350);
+    ctx.fillText("Die Straße in Berlin", 90, 450);
+    ctx.fillText("La città di Roma", 90, 550);
+    ctx.fillText("La bibliothèque de Paris", 90, 650);
     return canvas.toDataURL();
   });
   await source.setContent(`<body style="margin:0"><img width="900" src="${image}"></body>`);

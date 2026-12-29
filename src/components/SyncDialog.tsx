@@ -1,6 +1,6 @@
 "use client";
 
-import { useLanguage } from "@/lib/client/i18n";
+import { serviceMessage, useLanguage } from "@/lib/client/i18n";
 import { Check, Copy, Link2 } from "lucide-react";
 import { useState } from "react";
 import { formatKey, libraryKey, normalizeKey } from "@/lib/client/api";
@@ -41,7 +41,7 @@ export default function SyncDialog({ input, setInput, onClose }: SyncDialogProps
       await connectServerKey(k);
       window.location.reload();
     } catch (e) {
-      setError(tr((e as Error).message));
+      setError(serviceMessage(e, "Не удалось завершить синхронизацию. Проверьте сеть и повторите попытку."));
       setBusy(false);
     }
   };

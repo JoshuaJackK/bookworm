@@ -3,6 +3,7 @@
 import { FileDown } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLanguage } from "@/lib/client/i18n";
+import { scanLanguages } from "@/lib/client/ocr";
 import type { PageStore } from "@/lib/client/pageStore";
 
 const button = "cursor-pointer rounded-xl bg-white/10 px-3 py-2 hover:bg-white/20";
@@ -83,9 +84,19 @@ export default function ScanTools({ store, pages, onClose }: {
 
   const busy = status === "running" || status === "exporting";
   return (
-    <section className="mb-3 rounded-2xl bg-white/5 p-3 text-xs">
+    <fieldset disabled={status === "switching"} className="mb-3 min-w-0 rounded-2xl bg-white/5 p-3 text-xs disabled:opacity-60">
       <h3 className="mb-1 text-sm font-semibold">{tr("Распознать сканы")}</h3>
-      <p className="mb-2 text-white/65">{tr("Русский и английский · Сохранено на устройстве: {0} стр.", store.savedCount)}</p>
+      <label className="mt-2 block text-white/80">
+        {tr("Язык распознавания")}
+        <select className="field mt-1 cursor-pointer !py-2 text-sm disabled:cursor-default disabled:opacity-60"
+          value={store.scanLanguage()} disabled={busy}
+          onChange={event => void scans.selectLanguage(store, event.target.value)}>
+          {Object.entries(scanLanguages).map(([code, name]) =>
+            <option className="bg-neutral-900 text-white" key={code} value={code}>{tr(name)}</option>
+          )}
+        </select>
+      </label>
+      <p className="my-2 text-white/65">{tr("Сохранено на устройстве: {0} стр.", store.savedCount)}</p>
       {store.saveFailed && <p role="alert" className="mb-2 text-amber-300">
         {tr("Не все страницы сохранены. Проверьте свободное место и повторите попытку.")}
       </p>}
@@ -116,6 +127,6 @@ export default function ScanTools({ store, pages, onClose }: {
         {status === "done" && (found ? tr("Страниц с текстом: {0} из {1}", found, total) : tr("Текст не распознан."))}
       </p>
       {preview && <ScanPage page={preview} store={store} close={() => setPreview(undefined)} />}
-    </section>
+    </fieldset>
   );
 }

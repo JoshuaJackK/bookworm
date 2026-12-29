@@ -1,6 +1,6 @@
 "use client";
 
-import { translate as tr } from "@/lib/client/i18n";
+import { ServiceError, translate as tr } from "@/lib/client/i18n";
 import type { WriteAction, NoteVersion } from "./conflicts";
 import type { Annotation, BookMeta } from "@/lib/types";
 import { isHash, syncMark, projectProgress, type Reading, type Progress } from "./reading";
@@ -51,7 +51,7 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.error ? tr(body.error) : tr("Ошибка сервера ({0})", res.status));
+    throw new ServiceError(body?.error, res.status);
   }
   return res.json() as Promise<T>;
 }

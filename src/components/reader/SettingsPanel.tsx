@@ -69,12 +69,12 @@ function Toggle({ label, on, onChange }: { label: string; on: boolean; onChange:
 }
 
 export function TypographyControls({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   return (
     <>
       <Chips value={s.font} options={Object.entries(FONTS).map(([k, f]) => [k as Settings["font"], tr(f.name)])} onChange={(font) => update({ font })} />
       <Slider label={tr("Размер шрифта")} min={14} max={34} step={1} value={s.fontSize} show={`${s.fontSize} px`} onChange={(fontSize) => update({ fontSize })} />
-      <Slider label={tr("Межстрочный интервал")} min={1.2} max={2.2} step={0.05} value={s.lineHeight} show={s.lineHeight.toFixed(2)} onChange={(lineHeight) => update({ lineHeight })} />
+      <Slider label={tr("Межстрочный интервал")} min={1.2} max={2.2} step={0.05} value={s.lineHeight} show={s.lineHeight.toLocaleString(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} onChange={(lineHeight) => update({ lineHeight })} />
       <Slider label={tr("Ширина колонки")} min={40} max={95} step={1} value={s.measure} show={tr("{0} зн.", s.measure)} onChange={(measure) => update({ measure })} />
       <Toggle label={tr("Выравнивание по ширине")} on={s.justify} onChange={(justify) => update({ justify })} />
     </>
@@ -107,7 +107,7 @@ export function ScanControls({ s, update }: { s: Settings; update: (p: Partial<S
 export function PaperSwatches({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
   const { tr } = useLanguage();
   return (
-    <div className="grid grid-cols-4 gap-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(78px,1fr))] gap-2">
       {Object.entries(PAPERS).map(([k, p]) => (
         <button
           key={k}
@@ -293,7 +293,7 @@ export default function SettingsPanel({
   update: (p: Partial<Settings>) => void;
   onClose: () => void;
 }) {
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
   const groups = [
     ["scene", tr("Свет и стол")],
     ["reading", tr("Чтение")],
@@ -305,7 +305,7 @@ export default function SettingsPanel({
     <aside aria-label={tr("Настройки")} className="glass slidein absolute bottom-3 right-3 top-3 z-30 flex w-[min(340px,calc(100vw-24px))] flex-col rounded-3xl">
       <div className="flex items-center gap-2 pl-4 pr-2 pt-2">
         <h2 className="mr-auto font-['PT_Serif'] text-lg">{tr("Настройки")}</h2>
-        <LanguageSwitch compact />
+        <LanguageSwitch />
         <button className="icon-btn" onClick={onClose} aria-label={tr("Закрыть")}>
           <X size={20} />
         </button>
@@ -337,7 +337,7 @@ export default function SettingsPanel({
               <Toggle label={tr("Меньше движения")} on={!!s.reducedMotion} onChange={reducedMotion => update({ reducedMotion })} />
               {s.reducedMotion
                 ? <p className="text-xs text-white/65">{tr("Мгновенное перелистывание")}</p>
-                : <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toFixed(1)}`} onChange={(flipSpeed) => update({ flipSpeed })} />}
+                : <Slider label={tr("Скорость перелистывания")} min={0.5} max={2} step={0.1} value={s.flipSpeed} show={`×${s.flipSpeed.toLocaleString(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`} onChange={(flipSpeed) => update({ flipSpeed })} />}
             </Section>
           </>
         ) : tab === "reading" ? (

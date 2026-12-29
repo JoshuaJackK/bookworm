@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { useLanguage } from "@/lib/client/i18n";
+import { serviceMessage, useLanguage } from "@/lib/client/i18n";
 import { rotateSyncCode, rotationStatus } from "@/lib/client/rotation";
 import { isStatic } from "@/lib/client/api";
 
@@ -33,9 +33,7 @@ export function RotateCode({ code, busy, setBusy, changed }: {
       setStatus(tr("Код и ссылка заменены. Сохраните новый код и подключите остальные устройства заново."));
     } catch (e) {
       setStatus("");
-      const message = (e as Error).message;
-      setError(/^[А-Я]/.test(message) ? tr(message) :
-        tr("Смена кода не завершена. Проверьте подключение и повторите попытку в этом браузере."));
+      setError(serviceMessage(e, "Смена кода не завершена. Проверьте подключение и повторите попытку в этом браузере."));
     } finally { setBusy(false); }
   }
 

@@ -195,7 +195,7 @@
   .case-toolbar .case-jump { flex: .65; max-width: 33%; padding-left: 6px; }
   .case-status { display: none; }
 }
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   .library-room .library-tools .icon-btn, .library-room .case-toggle {
     width: clamp(22px, calc((100vw - 102px) / 11), 38px);
   }
@@ -204,7 +204,6 @@
 }
 @media (max-width: 349px) {
   .library-room .library-tools > .flex { gap: 0; }
-  .library-room .library-tools [role=group] button { width: 24px; }
 }
 @media (max-height: 500px) {
   .case-toolbar { padding-block: 3px; }

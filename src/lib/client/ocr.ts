@@ -1,12 +1,28 @@
 import type { Worker } from "tesseract.js";
 import type { Word } from "./pdf";
+import type { PageStore } from "./pageStore";
 
-async function start() {
+export const scanLanguages = {
+  "rus+eng": "Русский и английский",
+  rus: "Русский",
+  eng: "Английский",
+  spa: "Испанский",
+  deu: "Немецкий",
+  ita: "Итальянский",
+  fra: "Французский",
+};
+export type ScanLanguage = keyof typeof scanLanguages;
+export const defaultScanLanguage: ScanLanguage = "rus+eng";
+export function isScanLanguage(code: string | null): code is ScanLanguage {
+  return code !== null && Object.hasOwn(scanLanguages, code);
+}
+
+async function start(language: ScanLanguage) {
   const { createWorker } = await import("tesseract.js");
   const base = (process.env.NEXT_PUBLIC_BOOKWORM_PATH || "") + "/ocr";
   // Initialization failures while loading language data go to errorHandler.
   return new Promise<Worker>((resolve, reject) => {
-    createWorker(["rus", "eng"], 1, {
+    createWorker(language.split("+"), 1, {
       workerPath: base + "/worker.min.js", workerBlobURL: false,
       corePath: base, langPath: base, cacheMethod: "none", errorHandler: reject,
     }).then(resolve, reject);
@@ -16,9 +32,10 @@ async function start() {
 // Reuse one worker for the batch, only starting it for a page without text.
 export class ScanReader {
   private worker?: Promise<Worker>;
+  constructor(private language: ScanLanguage) {}
 
   async read(canvas: HTMLCanvasElement, signal: AbortSignal) {
-    const worker = await (this.worker ??= start());
+    const worker = await (this.worker ??= start(this.language));
     signal.throwIfAborted();
     // TSV omits per-character alternatives and nested layout objects.
     const { data } = await worker.recognize(canvas, {}, { text: false, tsv: true });
@@ -44,8 +61,7 @@ export class ScanReader {
   }
 }
 
-// Leave room for PDF rendering and the 3D reader. Each worker owns two
-// language models and its own WebAssembly heap.
+// Each worker loads its own models and WebAssembly heap alongside the 3D reader.
 export function scanConcurrency() {
   const cores = navigator.hardwareConcurrency || 2;
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
@@ -54,7 +70,7 @@ export function scanConcurrency() {
 }
 
 type ScanState = {
-  status: "idle" | "running" | "done" | "failed" | "exporting" | "exported" | "exportFailed";
+  status: "idle" | "switching" | "running" | "done" | "failed" | "exporting" | "exported" | "exportFailed";
   completed: number;
   total: number;
   found: number;
@@ -85,13 +101,23 @@ export class BookScan {
     this.publish({ ...this.state, status: "idle" });
   }
 
-  async run(store: import("./pageStore").PageStore, target: number[] | "book" | "pdf" = "book") {
-    if (this.active) return;
+  async selectLanguage(store: PageStore, code: string) {
+    if (this.active || this.state.status === "switching" || !isScanLanguage(code) || code === store.scanLanguage()) return;
+    this.publish({ status: "switching", completed: 0, total: 0, found: 0 });
+    try {
+      await store.loadScanLanguage(code);
+    } finally {
+      this.publish({ ...this.state, status: "idle" });
+    }
+  }
+
+  async run(store: PageStore, target: number[] | "book" | "pdf" = "book") {
+    if (this.active || this.state.status === "switching") return;
     const job = new AbortController();
     this.active = job;
     const pages = Array.isArray(target) ? target : undefined;
     const total = pages?.length ?? store.count;
-    const readers = Array.from({ length: Math.min(total, scanConcurrency()) }, () => new ScanReader());
+    const readers = Array.from({ length: Math.min(total, scanConcurrency()) }, () => new ScanReader(store.scanLanguage()));
     const release = () => readers.forEach(reader => reader.close());
     job.signal.addEventListener("abort", release, { once: true });
     let next = 0, completed = 0, found = 0;

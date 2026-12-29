@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { Globe2 } from "lucide-react";
-import { setLanguage, useLanguage } from "@/lib/client/i18n";
+import { ChevronDown, Globe2 } from "lucide-react";
+import { isLanguage, languages, setLanguage, useLanguage } from "@/lib/client/i18n";
 
 export function LanguageMetadata() {
   const { language, tr } = useLanguage();
@@ -15,20 +15,21 @@ export function LanguageMetadata() {
   </>;
 }
 
-export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
+export function LanguageSwitch() {
   const { language, tr } = useLanguage();
+  const label = tr("Язык интерфейса");
   return (
-    <div role="group" aria-label={tr("Язык интерфейса")}
-      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-white/15 bg-black/25 p-1 text-sm">
-      {compact && <Globe2 size={15} aria-hidden className="mx-1 hidden text-white/65 sm:block" />}
-      {(["en", "ru"] as const).map(value => {
-        const label = value === "ru" ? "Русский" : "English";
-        return <button key={value} type="button" title={label} aria-label={label} lang={value}
-          aria-pressed={language === value} onClick={() => setLanguage(value)}
-          className={`cursor-pointer rounded-full font-medium transition-colors focus-visible:outline-2 focus-visible:outline-amber-200 ${compact ? "h-7 w-8 text-xs" : "px-3 py-1"} ${language === value ? "bg-[#e8c98d] text-[#26190e]" : "text-white/80 hover:bg-white/10"}`}>
-          {compact ? value.toUpperCase() : label}
-        </button>;
-      })}
-    </div>
+    <label title={label}
+      className="language-switch relative inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-white/15 bg-black/25 px-2 text-xs font-semibold text-[#ebd4a1] hover:bg-white/10 focus-within:outline-2 focus-within:outline-amber-200">
+      <Globe2 size={15} aria-hidden className="hidden sm:block" />
+      <span aria-hidden>{language.toUpperCase()}</span>
+      <ChevronDown size={14} aria-hidden />
+      <select aria-label={label} value={language} className="absolute inset-0 h-full w-full cursor-pointer bg-[#241307] text-base text-[#ffe7bb] opacity-0"
+        onChange={({ target }) => { if (isLanguage(target.value)) setLanguage(target.value); }}>
+        {Object.entries(languages).map(([code, name]) =>
+          <option key={code} value={code} lang={code}>{name}</option>
+        )}
+      </select>
+    </label>
   );
 }

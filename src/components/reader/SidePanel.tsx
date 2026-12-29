@@ -4,7 +4,7 @@ import ScanTools from "./ScanTools";
 import { useLanguage } from "@/lib/client/i18n";
 import { KIND, markQuote } from "@/lib/client/markLabels";
 import { History, Download, Pin, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PageStore } from "@/lib/client/pageStore";
 import { findRange, OutlineItem, Rect, rectsForRange, type Word } from "@/lib/client/pdf";
 import type { Annotation } from "@/lib/types";
@@ -50,13 +50,25 @@ interface Result {
 function Search({ store, pages, onJump, onClose }: { onClose: () => void; pages: number[]; store: PageStore; onJump: (page: number, rects: Rect[]) => void }) {
   const { tr } = useLanguage();
   const [q, setQ] = useState("");
+  const language = useSyncExternalStore(store.scans.subscribe, store.scanLanguage);
+  return <>
+    <input autoFocus className="field mb-3" placeholder={tr("Искать в книге…")} value={q}
+      onChange={e => setQ(e.target.value)} />
+    {store.canScan && <ScanTools store={store} pages={pages} onClose={onClose} />}
+    {q.trim().length >= 2 && <SearchResults key={language + ":" + q} store={store} q={q} onJump={onJump} />}
+  </>;
+}
+
+function SearchResults({ store, q, onJump }: {
+  store: PageStore; q: string; onJump: (page: number, rects: Rect[]) => void;
+}) {
+  const { tr } = useLanguage();
   const [results, setResults] = useState<Result[]>([]);
   const [scanned, setScanned] = useState(0);
 
   useEffect(() => {
     let dead = false;
     const query = q.trim().toLowerCase();
-    if (query.length < 2) return;
     const found = new Map<number, Result>();
     let visited = 0;
     function match(page: number, words: Word[]) {
@@ -102,17 +114,9 @@ function Search({ store, pages, onJump, onClose }: { onClose: () => void; pages:
 
   return (
     <>
-      <input autoFocus className="field mb-3" placeholder={tr("Искать в книге…")} value={q} onChange={(e) => {
-        setQ(e.target.value);
-        setResults([]);
-        setScanned(0);
-      }} />
-      {store.canScan && <ScanTools store={store} pages={pages} onClose={onClose} />}
-      {q.trim().length >= 2 && (
-        <p className="mb-2 text-xs text-white/40">
-          {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Совпадений нет.")}
-        </p>
-      )}
+      <p className="mb-2 text-xs text-white/40">
+        {scanned < store.count ? tr("Просмотрено {0} из {1}…", scanned, store.count) : results.length ? tr("Найдено страниц: {0}", results.length) : tr("Совпадений нет.")}
+      </p>
       {results.map((r) => (
         <button key={r.page} className="mb-1 block w-full cursor-pointer rounded-xl p-2 text-left text-sm hover:bg-white/8" onClick={() => onJump(r.page, r.rects)}>
           <span className="text-xs text-[#c4a362]">{tr("стр.")} {r.page}</span>
@@ -184,7 +188,7 @@ export default function SidePanel({
 
   return (
     <aside className="glass slidein absolute bottom-3 left-3 top-3 z-30 flex w-[min(340px,calc(100vw-24px))] flex-col rounded-3xl">
-      <div className="flex items-center gap-1 p-2">
+      <div className="flex flex-wrap items-center gap-1 p-2">
         {(
           [
             ["toc", tr("Главы")],

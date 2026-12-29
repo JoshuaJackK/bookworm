@@ -186,7 +186,10 @@ async function archive(input: BookSource, blocks: Block[], expected?: string) {
 export async function openBook(input: BookSource, expected?: string) {
   const head = new TextDecoder().decode(await input.read(0, Math.min(1024, input.size)));
   if (expected === "pdf" || (!expected && head.includes("%PDF-") && !head.startsWith("PK"))) {
-    const pdf = await openPdf(input);
+    const pdf = await openPdf(input).catch(error => {
+      if (error?.name === "InvalidPDFException") invalid();
+      throw error;
+    });
     const info = ((await pdf.getMetadata().catch(() => null))?.info ?? {}) as { Title?: string; Author?: string };
     return { pdf, title: info.Title?.trim(), author: info.Author, numPages: pdf.numPages };
   }

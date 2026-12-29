@@ -1,6 +1,6 @@
 "use client";
 
-import { BookScan } from "./ocr";
+import { BookScan, defaultScanLanguage, isScanLanguage, type ScanLanguage } from "./ocr";
 import { openScanCache } from "./api";
 import { decodeScan, type ScanCache } from "./scanCache";
 import { translate as tr } from "@/lib/client/i18n";
@@ -26,23 +26,40 @@ interface Entry {
   used: number;
 }
 
+// Keep pending reads and writes attached to their original language even after a switch.
+class TextLayer {
+  words = new Map<number, Promise<Word[]>>();
+  wordsNow = new Map<number, Word[]>();
+  aligned = new Set<number>();
+  recognized = new Set<number>();
+  unsaved = new Set<number>();
+  saving = 0;
+  constructor(readonly language: ScanLanguage, readonly cache?: ScanCache) {}
+}
+
 export class PageStore {
   readonly scans = new BookScan();
-  private recognized = new Set<number>();
-  private cache?: ScanCache;
-  private unsaved = new Set<number>();
-
-  get savedCount() { return this.cache?.pages.size ?? 0; }
-  get saveFailed() { return this.unsaved.size > 0; }
+  private text = new TextLayer(defaultScanLanguage);
+  private pendingLayers = new Map<ScanLanguage, TextLayer>();
+  private bookId = "";
+  private bookHash = "";
+  scanLanguage = () => this.text.language;
+  get savedCount() { return this.text.cache?.pages.size ?? 0; }
+  get saveFailed() { return this.text.unsaved.size > 0; }
 
   private async saveScan(n: number, words: Word[]) {
+    const layer = this.text;
+    layer.saving++;
     try {
-      if (!this.cache) throw new Error("Storage unavailable");
-      await this.cache.save(n, JSON.stringify(words));
-      this.cache.pages.add(n);
-      this.unsaved.delete(n);
+      if (!layer.cache) throw new Error("Storage unavailable");
+      await layer.cache.save(n, JSON.stringify(words));
+      layer.cache.pages.add(n);
+      layer.unsaved.delete(n);
     } catch {
-      this.unsaved.add(n);
+      layer.unsaved.add(n);
+    } finally {
+      layer.saving--;
+      if (!layer.saving && !layer.unsaved.size) this.pendingLayers.delete(layer.language);
     }
   }
 
@@ -54,13 +71,14 @@ export class PageStore {
   }
 
   hasScan(n: number) {
-    return this.recognized.has(n);
+    return this.text.recognized.has(n);
   }
 
   async recognize(n: number, reader: import("./ocr").ScanReader, signal: AbortSignal) {
     const existing = await this.getWords(n);
-    if (this.unsaved.has(n)) await this.saveScan(n, existing);
-    if (existing.length || this.recognized.has(n)) return existing;
+    signal.throwIfAborted();
+    if (this.text.unsaved.has(n)) await this.saveScan(n, existing);
+    if (existing.length || this.hasScan(n)) return existing;
     signal.throwIfAborted();
     // Bound pixels even for landscape books. Reuse a full-resolution render
     // when the reader already has this page on screen.
@@ -71,11 +89,11 @@ export class PageStore {
     const words = await reader.read(raw, signal);
     signal.throwIfAborted();
     if (!this.disposed) {
-      this.recognized.add(n);
-      this.words.set(n, Promise.resolve(words));
-      this.wordsNow.set(n, words);
+      this.text.recognized.add(n);
+      this.text.words.set(n, Promise.resolve(words));
+      this.text.wordsNow.set(n, words);
       // OCR boxes already follow the ink.
-      this.aligned.add(n);
+      this.text.aligned.add(n);
       await this.saveScan(n, words);
     }
     return words;
@@ -86,9 +104,6 @@ export class PageStore {
   W = 1100;
   H = 1556;
   private entries = new Map<number, Entry>();
-  private words = new Map<number, Promise<Word[]>>();
-  private wordsNow = new Map<number, Word[]>();
-  private aligned = new Set<number>();
   private annotations: Annotation[] = [];
   private draft: Annotation | null = null;
   private flash: { page: number; rects: Rect[] } | null = null;
@@ -108,8 +123,29 @@ export class PageStore {
     this.count = doc.numPages;
   }
 
+  async loadScanLanguage(language: ScanLanguage, remember = true) {
+    // Bilingual pages written before language selection used the unmodified hash.
+    const key = language === defaultScanLanguage ? this.bookHash : this.bookHash + ":" + language;
+    const next = this.pendingLayers.get(language) ??
+      new TextLayer(language, await openScanCache(this.bookId, key).catch(() => undefined));
+    if (this.disposed) return;
+    if (this.saveFailed || this.text.saving) this.pendingLayers.set(this.text.language, this.text);
+    this.pendingLayers.delete(language);
+    this.text = next;
+    if (remember) {
+      try { localStorage.setItem("bookworm.ocr." + this.bookId, language); } catch { /* Session only */ }
+    }
+    await Promise.all([...this.pinned].map(n => this.getWords(n)));
+  }
+
   async init(id: string, hash: string) {
-    if (this.canScan) this.cache = await openScanCache(id, hash).catch(() => undefined);
+    if (this.canScan) {
+      this.bookId = id;
+      this.bookHash = hash;
+      let saved = null;
+      try { saved = localStorage.getItem("bookworm.ocr." + id); } catch { /* Session only */ }
+      await this.loadScanLanguage(isScanLanguage(saved) ? saved : defaultScanLanguage, false);
+    }
     if (this.doc.pdf) {
       const page = await this.doc.pdf.getPage(1);
       const v = page.getViewport({ scale: 1 });
@@ -641,17 +677,18 @@ export class PageStore {
   }
 
   cachedWords(n: number) {
-    return this.wordsNow.get(n) ?? [];
+    return this.text.wordsNow.get(n) ?? [];
   }
 
   getWords(n: number): Promise<Word[]> {
-    let p = this.words.get(n);
+    const layer = this.text;
+    let p = layer.words.get(n);
     if (!p) {
-      p = this.extract(n).catch(() => [] as Word[]);
-      this.words.set(n, p);
+      p = this.extract(n, layer).catch(() => [] as Word[]);
+      layer.words.set(n, p);
       void p.then((w) => {
-        this.wordsNow.set(n, w);
-        this.alignWords(n);
+        layer.wordsNow.set(n, w);
+        if (layer === this.text) this.alignWords(n);
       });
     }
     return p;
@@ -659,25 +696,25 @@ export class PageStore {
 
   private alignWords(n: number) {
     const page = this.entries.get(n)?.raw;
-    const words = this.wordsNow.get(n);
-    if (!page || !words || this.aligned.has(n)) return;
-    this.aligned.add(n);
+    const words = this.text.wordsNow.get(n);
+    if (!page || !words || this.text.aligned.has(n)) return;
+    this.text.aligned.add(n);
     alignInk(words, page);
   }
 
-  private async extract(n: number): Promise<Word[]> {
+  private async extract(n: number, layer: TextLayer): Promise<Word[]> {
     if (n < 1 || n > this.count) return [];
-    if (this.cache?.pages.has(n)) {
+    if (layer.cache?.pages.has(n)) {
       try {
-        const json = await this.cache.load(n);
+        const json = await layer.cache.load(n);
         if (json) {
           const words = decodeScan(json);
-          this.recognized.add(n);
-          this.aligned.add(n);
+          layer.recognized.add(n);
+          layer.aligned.add(n);
           return words;
         }
       } catch { /* Fall back to the original page if the cache is unreadable. */ }
-      this.cache.pages.delete(n);
+      layer.cache.pages.delete(n);
     }
     if (!this.doc.pdf) return this.doc.flow.words(n);
     const page = await this.doc.pdf.getPage(n);

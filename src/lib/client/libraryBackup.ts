@@ -44,10 +44,10 @@ function checkEntry(entry: Entry) {
       b.lastPage < 1 || b.lastPage > b.pageCount || !date(b.createdAt) ||
       (b.lastOpenedAt != null && !date(b.lastOpenedAt)) || (b.archivedAt != null && !date(b.archivedAt)) ||
       !Number.isSafeInteger(b.size) || b.size < 1 || b.size > MAX_FILE_SIZE ||
-      !Array.isArray(marks) || !marks.every(a => valid(a, b.pageCount))) throw new Error("Invalid book");
+      !Array.isArray(marks) || !marks.every(a => valid(a, b.pageCount))) throw new Error(tr("Некорректные данные книги"));
   const types = new Map(marks.map(a => [a.id, a.type]));
   if (types.size !== marks.length || !Array.isArray(history) ||
-      !history.every(a => valid(a, b.pageCount) && types.get(a.id) === a.type)) throw new Error("Invalid history");
+      !history.every(a => valid(a, b.pageCount) && types.get(a.id) === a.type)) throw new Error(tr("Некорректная заметка"));
   preferences(entry.preferences);
 }
 
@@ -69,7 +69,7 @@ export async function exportLibrary(password: string, progress: Progress) {
   const settings = preferences(localSettings());
   await writer.json({ count: books.length, settings, lamp: localStorage.getItem("bookworm.shelf.lamp") !== "off" });
   for (const [i, item] of books.entries()) {
-    if (identity() !== owner) throw new Error("Library changed");
+    if (identity() !== owner) throw new Error(tr("Библиотека изменилась. Обновите страницу."));
     progress(i, books.length, item.title);
     const { book, annotations } = await getBook(item.id);
     const { edits } = await createJournal(item.id, () => {}, () => {});
@@ -90,7 +90,7 @@ export async function exportLibrary(password: string, progress: Progress) {
     });
     if (digest !== sha256) throw new Error(tr("Файл книги повреждён."));
   }
-  if (identity() !== owner) throw new Error("Library changed");
+  if (identity() !== owner) throw new Error(tr("Библиотека изменилась. Обновите страницу."));
   return writer.finish();
 }
 

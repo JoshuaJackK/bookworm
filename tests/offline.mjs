@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { chromium } from "playwright-core";
+import { zipSync } from "fflate";
 import next from "next";
 
 const types = {
@@ -66,6 +67,13 @@ async function localTest() {
   const { page, button, offline, close } = await staticProfile();
   await offline(true);
   await page.reload();
+  for (const code of ["rus", "eng", "spa", "deu", "ita", "fra"]) {
+    const available = await page.evaluate(async code => {
+      const model = await fetch(`./ocr/${code}.traineddata.gz`);
+      return model.ok && (await model.blob()).size > 0;
+    }, code);
+    assert.ok(available, `Missing offline model: ${code}`);
+  }
   await button("About Bookworm").click();
   await page.getByText("Bookworm is ready for offline use").waitFor();
   await page.keyboard.press("Escape");
@@ -110,8 +118,33 @@ async function localTest() {
   await button("Bookmark").waitFor();
   await page.reload();
   await button("Bookmark").waitFor();
+  await button("Back to library").click();
+  const scan = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 900;
+    canvas.height = 1200;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    ctx.font = "48px Arial";
+    ctx.fillText("La biblioteca de Madrid", 80, 140);
+    ctx.fillText("Un libro en español", 80, 230);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await page.locator("input[type=file]").first().setInputFiles({
+    name: "Madrid.cbz", mimeType: "application/zip",
+    buffer: Buffer.from(zipSync({ "1.png": Buffer.from(scan, "base64") })),
+  });
+  await button("Open book").click();
+  await button("Search").click();
+  await page.getByLabel("Recognition language").selectOption("spa");
+  await button("Entire book").click();
+  await page.getByText("Pages with text: 1 of 1").waitFor();
+  await page.getByPlaceholder("Search this book…").fill("español");
+  await page.locator("aside mark").filter({ hasText: "español" }).waitFor();
   await close();
-  console.log("Offline static startup, persistence, archive, reminders and PDF reader passed");
+  console.log("Offline startup, persistence, archive, reminders, PDF reader and Spanish OCR passed");
 }
 
 async function remoteTest() {

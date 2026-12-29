@@ -11,6 +11,6 @@ for (const variant of ["", "simd-", "relaxedsimd-"]) {
   cpSync("node_modules/tesseract.js-core/" + file, "public/ocr/" + file);
 }
 cpSync("node_modules/tesseract.js-core/LICENSE", "public/ocr/LICENSE");
-for (const lang of ["rus", "eng"])
+for (const lang of ["rus", "eng", "spa", "deu", "ita", "fra"])
   cpSync(`node_modules/@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`,
     `public/ocr/${lang}.traineddata.gz`);

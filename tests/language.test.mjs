@@ -5,13 +5,18 @@ import { join } from "node:path";
 import ts from "typescript";
 import english from "../src/lib/client/english.json" with { type: "json" };
 
-test("English messages preserve all placeholders and contain no untranslated text", () => {
-  const slots = s => (s.match(/\{\d+\}/g) ?? []).sort();
-  for (const [ru, en] of Object.entries(english)) {
-    assert.ok(en.trim() && !/[а-яё]/i.test(en), ru);
-    assert.deepEqual(slots(ru), slots(en), ru);
-  }
-});
+for (const name of ["english", "spanish", "german", "italian", "french"]) {
+  test(`${name} messages are complete and preserve placeholders and spacing`, () => {
+    const messages = JSON.parse(readFileSync(new URL(`../src/lib/client/${name}.json`, import.meta.url), "utf8"));
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(english).sort());
+    const slots = s => (s.match(/\{\d+\}/g) ?? []).sort();
+    for (const [ru, message] of Object.entries(messages)) {
+      assert.ok(message.trim() && !/[а-яё]/i.test(message), ru);
+      assert.deepEqual(slots(ru), slots(message), ru);
+      assert.equal(message.endsWith(" "), ru.endsWith(" "), ru);
+    }
+  });
+}
 
 test("Every Russian UI string has an English translation", () => {
   for (const root of ["src", "site/app"]) {

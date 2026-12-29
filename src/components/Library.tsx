@@ -160,7 +160,7 @@ export default function Library() {
       window.removeEventListener("online", refresh);
       window.removeEventListener("bookworm:synced", refresh);
     };
-  }, [refresh, tr]);
+  }, [refresh]);
 
   const names = useMemo(() => shelfNames(books ?? [], language), [books, language]);
   const activeScope = names.some(([name]) => name === scope) ? scope : null;
@@ -293,7 +293,7 @@ export default function Library() {
   const addDemo = async () => {
     setCollecting(true);
     try {
-      const res = await fetch(basePath + (language === "en" ? "/demo-en.pdf" : "/demo.pdf"));
+      const res = await fetch(basePath + (language === "ru" ? "/demo.pdf" : "/demo-en.pdf"));
       if (!res.ok) throw new Error("demo");
       addFiles([new File([await res.blob()], tr("Искусство медленного чтения.pdf"), { type: "application/pdf" })]);
     } catch {
@@ -416,7 +416,7 @@ export default function Library() {
             />
           )}
         </div>
-        <LanguageSwitch compact />
+        <LanguageSwitch />
         <div className="flex items-center gap-1">
           <button className="icon-btn" onClick={() => setPanel("notes")} aria-label={tr("Все пометки")} title={tr("Все пометки")}>
             <NotebookTabs size={19} />

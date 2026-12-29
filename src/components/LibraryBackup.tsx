@@ -111,7 +111,7 @@ export default function LibraryBackup({ count, refresh, onClose, onLamp, last, o
         </fieldset>
         {busy && <div role="status"><p className="truncate">{status}</p>
           <progress className="mt-2 h-2 w-full accent-[#d8bc7a]" value={percent} max={100} /></div>}
-        {error && <p role="alert" className="text-red-200">{error}</p>}
+        {error && <p role="alert" className="text-red-200">{tr(error)}</p>}
         <button disabled={busy || (!restore && !count)} className="btn-gold flex w-full items-center justify-center gap-2 disabled:opacity-50">
           {restore ? <Upload size={16} /> : <Download size={16} />}
           {preview ? tr("Восстановить библиотеку") : restore ? tr("Проверить архив") : count ? tr("Скачать архив") : tr("Библиотека пуста")}

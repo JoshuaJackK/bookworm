@@ -32,8 +32,8 @@ Follow a 189-page physics textbook from import to the next reading session. The 
 
 ## Your first book
 
-1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. English is the default. Choose **RU** on the shelf or **Русский** in the reader settings to switch to Russian. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
-2. Drag [supported files](#supported-formats) onto the shelf or select **Choose books** (Выбрать книги). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is available in both languages.
+1. Open the [live reader](https://resarytrew.github.io/bookworm/) in a browser with WebGL 2 enabled. Use the language menu on the shelf or in the reader settings to choose **English** (default), **Русский**, **Español**, **Deutsch**, **Italiano** or **Français**. Bookworm remembers the interface language in this browser. Your books, notes and reading position stay unchanged.
+2. Drag [supported files](#supported-formats) onto the shelf or select **Choose books** (Выбрать книги). To explore without a file, choose **Add sample book** (Поставить на полку демо-книгу). The sample is in Russian when the interface is in Russian and in English otherwise.
 3. Select **Open book** (Открыть книгу) to start reading. Drag an outer corner or use the arrow keys to turn a page.
 4. Press **H** and move over a word to preview the selection. Click to highlight it or drag across several lines. Press **V** to return to the hand tool.
 
@@ -144,13 +144,15 @@ Open **Settings → Light & desk** to adjust **Book tilt** from 0° to 38°. The
 
 ## Reading scans
 
-In **Search → Recognize scans** (Поиск → Распознать сканы), choose the visible pages or the entire book. Bookworm skips pages that already have text. Select **Minimize and read** or close Search to continue reading while recognition runs. The percentage on the Search button shows progress. Reopen Search to stop the batch or check results as pages finish.
+Open **Search → Recognize scans → Recognition language**. Choose Spanish, German, Italian, French, Russian or English. The default **Russian and English** option processes both languages together and reuses scans from earlier versions. Bookworm remembers your choice for each book on this device, independently of the interface language.
+
+Choose the visible pages or the entire book. Bookworm skips pages that already have text. Select **Minimize and read** or close Search to keep reading while recognition runs. The percentage on the Search button shows progress. To try a different language, stop the current job or wait for it to finish. Search, copying and PDF export use the selected language. Switch back to reuse earlier results.
 
 Closing the book stops recognition. Each completed page is saved locally. After stopping or closing the book, reopen it in the same browser to search or copy saved text immediately. Choose **Entire book** again to process any remaining scans.
 
 Use the highlighter or underline tool on the original page. For copying, open **Scanned text** in Search and drag over the words on the scan. **Copy** copies the selection or the full page if nothing is selected. Check the result against the image, especially for low contrast, handwriting and columns.
 
-Tesseract.js uses up to three parallel browser workers with bundled Russian and English models, depending on device resources. The offline installation includes about 18 MB of OCR resources before transfer compression. Recognition leaves the file unchanged. The text layer stays in IndexedDB on this device and is removed when you delete the book or clear site data. It is excluded from sync and backups. If storage fills up, the reader warns you and keeps unsaved results in memory until you close the book.
+Tesseract.js uses up to three parallel browser workers, depending on device resources. The offline installation includes all six language models and the recognition engine (about 23 MB in total). Each worker loads only the selected models. Recognition leaves the file unchanged. Text layers are saved separately by language in IndexedDB on this device and removed when you delete the book or clear site data. They are excluded from sync and backups. If storage fills up, the reader warns you and keeps unsaved results in memory until you close the book.
 
 Open **Settings → Reading → Enhance scans** (Настройки → Чтение → Улучшить сканы). Choose a paper swatch or use **Scan background** for a custom color. **Use paper color** returns to the selected swatch. Start at 120% contrast and raise it for faint print. A dark background switches to light ink.
 
@@ -339,7 +341,7 @@ See the [detailed roadmap in Russian](ROADMAP.md) for implementation status and 
 - [x] [Restore reading data from JSON](#portable-backups), [recover note versions](#note-history-and-conflicts) and resolve conflicting edits.
 - [x] Navigate with the [book map](#book-map), [hold a reference page](#hold-a-page-with-a-virtual-finger) or [zoom into a column](#smart-zoom).
 - [x] [Manage large collections](#sources-and-collections) with Calibre, OPDS catalogs, linked folders, collections, series, genres and tags.
-- [x] [Recognize Russian and English scans](#reading-scans) for search, selection and copying.
+- [x] [Recognize scans in six languages](#reading-scans) for search, selection and copying.
 - [x] [Export a searchable PDF](#export-a-searchable-pdf) with selectable text over scanned pages.
 
 ### Planned
@@ -368,7 +370,7 @@ Open [localhost:3000](http://localhost:3000). The development server creates the
 | `npm run build:pages` | Export the static reader to `site/out/` |
 | `node tests/offline.mjs` | After both builds, test Chrome offline startup, backups, persistence, device-only books and sync against a local test API |
 | `firebase emulators:exec --only firestore --project demo-bookworm "node tests/offline-cloud.mjs"` | Verify SHA-256 matching, library isolation and offline replay in Chrome |
-| `node tests/ocr.mjs` | After building Pages, check background recognition during page turns, bilingual search, saved pages after reload, clipboard selection and searchable PDF downloads from CBZ and mixed PDF in Chromium |
+| `node tests/ocr.mjs` | After building Pages, check background recognition, language selection, search and copying with accents, cached pages after reload and searchable PDF downloads from CBZ and mixed PDF in Chromium |
 | `node tests/offline.mjs` with `BOOKWORM_LARGE_DIR` set | Use a folder with `300.pdf`, `300.cbz`, `300.epub` and corresponding `500.*` files of exactly 300 and 500 MiB. Use a PDF scan and illustrated archives with at least five pages. Repeat with `BOOKWORM_ENCRYPTED=1` for encrypted device storage. Set `BOOKWORM_TOUCH=1` to check the mobile warning in Chrome with touch emulation. |
 | `node tests/library.mjs` | After building Pages, check batch import, scan colors and an encrypted round trip between isolated Chrome profiles |
 | `node tests/sha-mismatch.mjs` | Verify in Chrome with an isolated PGlite database that an EPUB metadata edit creates a separate reading record and re-importing the original restores its highlight and progress |

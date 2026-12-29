@@ -93,11 +93,11 @@
   color: #fff1d5;
 }
 
-.library-tools [role=group] {
+.library-tools .language-switch {
   background: #190e08b8;
 }
 @media (min-width: 960px) {
-  .library-tools [role=group] { position: absolute; left: 50%; translate: -50%; }
+  .library-tools .language-switch { position: absolute; left: 50%; translate: -50%; }
 }
 
 .shelf-stage {

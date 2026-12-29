@@ -1,6 +1,6 @@
 "use client";
 
-import { useLanguage } from "@/lib/client/i18n";
+import { serviceMessage, useLanguage } from "@/lib/client/i18n";
 import { useState } from "react";
 import { basePath, cloudCode, setCloudCode, switchLibrary } from "@/lib/client/api";
 import { connectCloudKey } from "@/lib/client/rotation";
@@ -40,7 +40,7 @@ export default function CloudDialog({ onClose, input, setInput }: SyncDialogProp
       if (action === "connect") return switchLibrary(key);
       setStatus(action === "import" ? tr("Добавлено книг — ") + count : tr("Библиотека создана. Сохраните код в надёжном месте."));
     } catch (e) {
-      setStatus(e instanceof Error && /^[А-Я]/.test(e.message) ? tr(e.message) : tr("Не удалось завершить синхронизацию. Проверьте сеть и повторите попытку."));
+      setStatus(serviceMessage(e, "Не удалось завершить синхронизацию. Проверьте сеть и повторите попытку."));
     } finally { setBusy(false); }
   }
 
