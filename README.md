@@ -114,7 +114,7 @@ Book details stay on the device and are included in [full library backups](#full
 - **[The 3D book](#turning-pages-in-3d).** Lift a corner, drag a page across the binding or catch it mid-turn. Adjust the book’s tilt and lighting independently.
 - **[Scans](#reading-scans).** Adjust the background and contrast of faded pages while retaining color in illustrations.
 - **Two reading modes.** Switch to reflowed text for adjustable type, line spacing, and line length. Scans without a text layer retain their page images and support freehand marks.
-- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color.
+- **Tools.** Highlight, underline, sketch, erase, or leave a note in the margin. Press **H** and move the mouse over the page to see the 3D highlighter in your chosen color. With the underline tool selected, choose a straight or wavy line next to the colors. The choice applies to new underlines, syncs with them and appears in text view.
 - **[Note tabs](#note-tabs).** Click a colored tab on the edge of the book to jump straight to a note.
 - **Sound.** Hover over the speaker to adjust the volume or click it to mute everything. [Customize individual sounds](#sound-controls) to keep the page rustle while silencing the pen.
 - **Navigation.** Search selectable text, jump to chapters when available, and revisit bookmarks and annotations. For image-only pages, [recognize text locally](#reading-scans) or use the freehand tools.
